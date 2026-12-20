@@ -1,0 +1,409 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _check_password_strength(value: str) -> str:
+    if len(value) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("Password must be 72 bytes or fewer.")
+    if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+        raise ValueError("Password must include at least one letter and one number.")
+    return value
+
+
+# ---------------- Auth & Users ----------------
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72)
+    phone: str = Field(default="", max_length=24)
+    company_name: str = Field(default="", max_length=120)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return _check_password_strength(v)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=10)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10)
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return _check_password_strength(v)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return _check_password_strength(v)
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=24)
+    company_name: str | None = Field(default=None, max_length=120)
+    address: str | None = Field(default=None, max_length=300)
+    gstin: str | None = Field(default=None, max_length=32)
+
+
+class AdminUserCreateRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72)
+    role: str = Field(min_length=2, max_length=60)
+    phone: str = Field(default="", max_length=24)
+    company_name: str = Field(default="", max_length=120)
+    is_active: bool = True
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return _check_password_strength(v)
+
+
+class AdminUserUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    role: str | None = Field(default=None, min_length=2, max_length=60)
+    phone: str | None = Field(default=None, max_length=24)
+    company_name: str | None = Field(default=None, max_length=120)
+    address: str | None = Field(default=None, max_length=300)
+    is_active: bool | None = None
+
+
+class RoleUpsertRequest(BaseModel):
+    slug: str | None = Field(default=None, min_length=2, max_length=50)
+    name: str = Field(min_length=2, max_length=80)
+    description: str = Field(default="", max_length=300)
+    is_staff: bool = True
+    permissions: list[str] = Field(default_factory=list)
+
+
+# ---------------- Catalog & CMS ----------------
+
+
+class ServicePayload(BaseModel):
+    title: str = Field(min_length=2, max_length=120)
+    slug: str | None = Field(default=None, max_length=140)
+    category: str = Field(default="Web Development", max_length=80)
+    icon: str = Field(default="code", max_length=60)
+    short_description: str = Field(min_length=5, max_length=300)
+    full_description: str = Field(default="", max_length=8000)
+    features: list[str] = Field(default_factory=list)
+    deliverables: list[str] = Field(default_factory=list)
+    tech_stack: list[str] = Field(default_factory=list)
+    starting_price: float | None = Field(default=None, ge=0)
+    currency: str = Field(default="INR", max_length=8)
+    timeline_estimate: str = Field(default="", max_length=80)
+    cover_image_url: str = Field(default="", max_length=500)
+    is_featured: bool = False
+    is_active: bool = True
+    order: int = 0
+    seo_title: str = Field(default="", max_length=160)
+    seo_description: str = Field(default="", max_length=320)
+
+
+class PackagePayload(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    slug: str | None = Field(default=None, max_length=120)
+    service_id: str | None = None
+    tagline: str = Field(default="", max_length=200)
+    price: float = Field(ge=0)
+    currency: str = Field(default="INR", max_length=8)
+    billing_cycle: Literal["one_time", "monthly", "quarterly", "yearly", "custom"] = "one_time"
+    features: list[str] = Field(default_factory=list)
+    delivery_time: str = Field(default="", max_length=80)
+    is_popular: bool = False
+    is_active: bool = True
+    order: int = 0
+
+
+class PortfolioPayload(BaseModel):
+    title: str = Field(min_length=2, max_length=140)
+    slug: str | None = Field(default=None, max_length=160)
+    client_name: str = Field(default="", max_length=120)
+    category: str = Field(default="Web Platform", max_length=80)
+    summary: str = Field(min_length=5, max_length=400)
+    challenge: str = Field(default="", max_length=4000)
+    solution: str = Field(default="", max_length=4000)
+    outcomes: list[str] = Field(default_factory=list)
+    tech_stack: list[str] = Field(default_factory=list)
+    cover_image_url: str = Field(default="", max_length=500)
+    gallery_urls: list[str] = Field(default_factory=list)
+    live_url: str = Field(default="", max_length=500)
+    completion_year: str = Field(default="", max_length=10)
+    featured: bool = False
+    is_published: bool = True
+    order: int = 0
+
+
+class BlogPayload(BaseModel):
+    title: str = Field(min_length=3, max_length=180)
+    slug: str | None = Field(default=None, max_length=200)
+    category: str = Field(default="Engineering", max_length=80)
+    excerpt: str = Field(min_length=10, max_length=400)
+    content: str = Field(min_length=20, max_length=50000)
+    cover_image_url: str = Field(default="", max_length=500)
+    tags: list[str] = Field(default_factory=list)
+    author_name: str = Field(default="HY Solution Team", max_length=100)
+    read_time_minutes: int = Field(default=5, ge=1, le=60)
+    status: Literal["draft", "published"] = "draft"
+    seo_title: str = Field(default="", max_length=160)
+    seo_description: str = Field(default="", max_length=320)
+
+
+class TestimonialPayload(BaseModel):
+    author_name: str = Field(min_length=2, max_length=100)
+    role_title: str = Field(default="", max_length=120)
+    company_name: str = Field(default="", max_length=120)
+    quote: str = Field(min_length=10, max_length=1000)
+    rating: int = Field(default=5, ge=1, le=5)
+    avatar_url: str = Field(default="", max_length=500)
+    is_published: bool = True
+    order: int = 0
+
+
+class SiteContentUpdatePayload(BaseModel):
+    data: dict[str, Any]
+
+
+# ---------------- Enquiries & Quotations ----------------
+
+
+class EnquiryCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    phone: str = Field(default="", max_length=24)
+    company_name: str = Field(default="", max_length=120)
+    service_id: str | None = None
+    service_name: str = Field(default="", max_length=120)
+    package_id: str | None = None
+    budget_range: str = Field(default="", max_length=80)
+    timeline: str = Field(default="", max_length=80)
+    subject: str = Field(min_length=3, max_length=160)
+    message: str = Field(min_length=10, max_length=4000)
+
+
+class EnquiryUpdateRequest(BaseModel):
+    status: Literal["new", "in_review", "qualified", "quoted", "closed", "archived"] | None = None
+    assigned_to: str | None = None
+    internal_notes: str | None = Field(default=None, max_length=3000)
+
+
+class LineItemSchema(BaseModel):
+    description: str = Field(min_length=1, max_length=300)
+    quantity: float = Field(gt=0, le=10000)
+    unit_price: float = Field(ge=0)
+
+
+class QuoteMilestoneInput(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    description: str = Field(default="", max_length=600)
+    amount: float = Field(default=0, ge=0)
+    order: int = 1
+
+
+class QuotationCreateRequest(BaseModel):
+    customer_id: str
+    enquiry_id: str | None = None
+    service_id: str | None = None
+    title: str = Field(min_length=3, max_length=180)
+    scope_summary: str = Field(default="", max_length=4000)
+    currency: str = Field(default="INR", max_length=8)
+    items: list[LineItemSchema] = Field(min_length=1)
+    discount_amount: float = Field(default=0.0, ge=0)
+    tax_rate_percent: float = Field(default=18.0, ge=0, le=50)
+    advance_percent: float = Field(default=50.0, ge=0, le=100)
+    valid_until: datetime | None = None
+    terms: str = Field(default="", max_length=3000)
+    milestones: list[QuoteMilestoneInput] = Field(default_factory=list)
+    send_immediately: bool = False
+
+
+class QuotationUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=180)
+    scope_summary: str | None = Field(default=None, max_length=4000)
+    items: list[LineItemSchema] | None = None
+    discount_amount: float | None = Field(default=None, ge=0)
+    tax_rate_percent: float | None = Field(default=None, ge=0, le=50)
+    advance_percent: float | None = Field(default=None, ge=0, le=100)
+    valid_until: datetime | None = None
+    terms: str | None = Field(default=None, max_length=3000)
+    milestones: list[QuoteMilestoneInput] | None = None
+    status: Literal["draft", "sent", "approved", "revision_requested", "rejected", "expired"] | None = None
+
+
+class QuotationDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject", "request_revision"]
+    notes: str = Field(default="", max_length=1500)
+
+
+# ---------------- Projects, Milestones, Tasks ----------------
+
+
+class ProjectCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=180)
+    description: str = Field(default="", max_length=4000)
+    customer_id: str
+    enquiry_id: str | None = None
+    quotation_id: str | None = None
+    service_id: str | None = None
+    status: Literal["planning", "in_progress", "on_hold", "review", "completed", "cancelled"] = "planning"
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    budget_amount: float = Field(default=0.0, ge=0)
+    currency: str = Field(default="INR", max_length=8)
+    manager_id: str | None = None
+    start_date: datetime | None = None
+    target_end_date: datetime | None = None
+
+
+class ProjectUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=180)
+    description: str | None = Field(default=None, max_length=4000)
+    status: Literal["planning", "in_progress", "on_hold", "review", "completed", "cancelled"] | None = None
+    priority: Literal["low", "medium", "high", "urgent"] | None = None
+    progress_percent: int | None = Field(default=None, ge=0, le=100)
+    budget_amount: float | None = Field(default=None, ge=0)
+    manager_id: str | None = None
+    start_date: datetime | None = None
+    target_end_date: datetime | None = None
+
+
+class MilestoneCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    amount: float = Field(default=0.0, ge=0)
+    due_date: datetime | None = None
+    status: Literal["pending", "in_progress", "review", "completed"] = "pending"
+    order: int = 1
+
+
+class MilestoneUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=1000)
+    amount: float | None = Field(default=None, ge=0)
+    due_date: datetime | None = None
+    status: Literal["pending", "in_progress", "review", "completed"] | None = None
+    order: int | None = None
+
+
+class TaskCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    description: str = Field(default="", max_length=2000)
+    milestone_id: str | None = None
+    assignee_id: str | None = None
+    status: Literal["todo", "in_progress", "review", "done"] = "todo"
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    due_date: datetime | None = None
+    visible_to_customer: bool = True
+
+
+class TaskUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=180)
+    description: str | None = Field(default=None, max_length=2000)
+    milestone_id: str | None = None
+    assignee_id: str | None = None
+    status: Literal["todo", "in_progress", "review", "done"] | None = None
+    priority: Literal["low", "medium", "high", "urgent"] | None = None
+    due_date: datetime | None = None
+    visible_to_customer: bool | None = None
+
+
+# ---------------- Payments, Refunds, Invoices ----------------
+
+
+class CreatePaymentOrderRequest(BaseModel):
+    quotation_id: str | None = None
+    project_id: str | None = None
+    milestone_id: str | None = None
+    invoice_id: str | None = None
+    payment_type: Literal["advance", "milestone", "final", "invoice", "custom"] = "advance"
+    amount: float | None = Field(default=None, gt=0)
+    description: str = Field(default="", max_length=200)
+
+
+class RefundCreateRequest(BaseModel):
+    amount: float = Field(gt=0)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class InvoiceCreateRequest(BaseModel):
+    customer_id: str
+    project_id: str | None = None
+    quotation_id: str | None = None
+    currency: str = Field(default="INR", max_length=8)
+    items: list[LineItemSchema] = Field(min_length=1)
+    discount_amount: float = Field(default=0.0, ge=0)
+    tax_rate_percent: float = Field(default=18.0, ge=0, le=50)
+    due_date: datetime | None = None
+    notes: str = Field(default="", max_length=2000)
+    status: Literal["draft", "issued", "partially_paid", "paid", "void"] = "issued"
+
+
+class InvoiceUpdateRequest(BaseModel):
+    status: Literal["draft", "issued", "partially_paid", "paid", "void", "refunded"] | None = None
+    due_date: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    amount_paid: float | None = Field(default=None, ge=0)
+
+
+# ---------------- Support & Notifications ----------------
+
+
+class TicketCreateRequest(BaseModel):
+    subject: str = Field(min_length=3, max_length=180)
+    message: str = Field(min_length=10, max_length=4000)
+    category: Literal["general", "technical", "billing", "project", "feature_request"] = "general"
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    project_id: str | None = None
+
+
+class TicketReplyRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    is_internal: bool = False
+
+
+class TicketUpdateRequest(BaseModel):
+    status: Literal["open", "in_progress", "waiting_customer", "resolved", "closed"] | None = None
+    priority: Literal["low", "medium", "high", "urgent"] | None = None
+    assigned_to: str | None = None
+
+
+class NotificationBroadcastRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=140)
+    message: str = Field(min_length=3, max_length=1000)
+    category: str = Field(default="announcement", max_length=40)
+    link: str = Field(default="", max_length=200)
+    target_user_ids: list[str] = Field(default_factory=list)
+    target_role: str | None = None
+    send_email_alert: bool = False

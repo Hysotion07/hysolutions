@@ -1,0 +1,703 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
+from app.core.deps import AuthenticatedUser, get_optional_user, get_request_meta, require_permission
+from app.core.security import utc_now
+from app.db.mongo import get_db
+from app.db.utils import parse_object_id, safe_regex, serialize_doc, serialize_list, slugify
+from app.schemas.common import (
+    BlogPayload,
+    PackagePayload,
+    PortfolioPayload,
+    ServicePayload,
+    SiteContentUpdatePayload,
+    TestimonialPayload,
+)
+from app.services.audit import write_audit_log
+
+router = APIRouter(prefix="/api/v1", tags=["Catalog & CMS"])
+
+ALLOWED_SITE_KEYS = {
+    "home_content": "content:write",
+    "about_content": "content:write",
+    "footer_content": "content:write",
+    "seo_settings": "seo:write",
+    "business_settings": "settings:write",
+}
+
+
+# -------------------- PUBLIC SITE BUNDLE --------------------
+
+
+@router.get("/public/site-bundle")
+async def get_public_site_bundle() -> dict[str, object]:
+    """Return public website configuration, featured services, portfolio, packages, blogs, and testimonials in one call."""
+    db = get_db()
+    site_docs = await db.site_content.find().to_list(length=20)
+    content = {d["key"]: d.get("data", {}) for d in site_docs}
+    services = await db.services.find({"is_active": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=50)
+    packages = await db.packages.find({"is_active": True}).sort([("order", 1), ("price", 1)]).to_list(length=50)
+    portfolio = await db.portfolio.find({"is_published": True}).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=24)
+    testimonials = await db.testimonials.find({"is_published": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=24)
+    blogs = await db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=6)
+    return {
+        "site_content": content,
+        "services": serialize_list(services),
+        "packages": serialize_list(packages),
+        "portfolio": serialize_list(portfolio),
+        "testimonials": serialize_list(testimonials),
+        "blogs": serialize_list(blogs),
+    }
+
+
+@router.get("/site-content/{key}")
+async def get_site_content(key: str) -> dict[str, object]:
+    if key not in ALLOWED_SITE_KEYS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Content key not found.")
+    db = get_db()
+    doc = await db.site_content.find_one({"key": key})
+    if not doc:
+        return {"key": key, "data": {}}
+    out = serialize_doc(doc) or {"key": key, "data": {}}
+    out.pop("updated_by", None)
+    return out
+
+
+@router.put("/site-content/{key}")
+async def update_site_content(
+    key: str,
+    payload: SiteContentUpdatePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(
+        require_permission("content:write")
+    ),
+) -> dict[str, object]:
+    # Enforce exact granular permission for SEO & business settings keys
+    if key not in ALLOWED_SITE_KEYS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown content key.")
+    required = ALLOWED_SITE_KEYS[key]
+    if not actor.has_permission(required):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Requires '{required}' permission.")
+
+    db = get_db()
+    now = utc_now()
+    await db.site_content.update_one(
+        {"key": key},
+        {"$set": {"key": key, "data": payload.data, "updated_at": now, "updated_by": actor.email}},
+        upsert=True,
+    )
+    updated = await db.site_content.find_one({"key": key})
+    await write_audit_log(
+        db,
+        action=f"site_content.update.{key}",
+        resource_type="site_content",
+        resource_id=key,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Updated site configuration '{key}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(updated) or {}
+
+
+# Dedicated SEO & Business Settings routes so Finance/Admin roles with seo:write or settings:write work cleanly
+@router.put("/settings/seo")
+async def update_seo_settings(
+    payload: SiteContentUpdatePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("seo:write")),
+) -> dict[str, object]:
+    db = get_db()
+    now = utc_now()
+    await db.site_content.update_one(
+        {"key": "seo_settings"},
+        {"$set": {"key": "seo_settings", "data": payload.data, "updated_at": now, "updated_by": actor.email}},
+        upsert=True,
+    )
+    await write_audit_log(
+        db,
+        action="seo.update",
+        resource_type="site_content",
+        resource_id="seo_settings",
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary="Updated SEO settings",
+        **get_request_meta(request),
+    )
+    updated = await db.site_content.find_one({"key": "seo_settings"})
+    return serialize_doc(updated) or {}
+
+
+@router.put("/settings/business")
+async def update_business_settings(
+    payload: SiteContentUpdatePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("settings:write")),
+) -> dict[str, object]:
+    db = get_db()
+    now = utc_now()
+    await db.site_content.update_one(
+        {"key": "business_settings"},
+        {"$set": {"key": "business_settings", "data": payload.data, "updated_at": now, "updated_by": actor.email}},
+        upsert=True,
+    )
+    await write_audit_log(
+        db,
+        action="settings.business_update",
+        resource_type="site_content",
+        resource_id="business_settings",
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary="Updated business settings",
+        **get_request_meta(request),
+    )
+    updated = await db.site_content.find_one({"key": "business_settings"})
+    return serialize_doc(updated) or {}
+
+
+# -------------------- SERVICES --------------------
+
+
+@router.get("/services")
+async def list_services(
+    include_inactive: bool = Query(default=False),
+    category: str = Query(default=""),
+    q: str = Query(default=""),
+) -> dict[str, object]:
+    db = get_db()
+    query: dict[str, object] = {}
+    if not include_inactive:
+        query["is_active"] = True
+    if category:
+        query["category"] = category
+    if q:
+        rx = safe_regex(q)
+        query["$or"] = [{"title": rx}, {"short_description": rx}, {"category": rx}]
+    docs = await db.services.find(query).sort([("order", 1), ("created_at", -1)]).to_list(length=200)
+    return {"items": serialize_list(docs)}
+
+
+@router.get("/services/{slug_or_id}")
+async def get_service(
+    slug_or_id: str,
+    user: AuthenticatedUser | None = Depends(get_optional_user),
+) -> dict[str, object]:
+    db = get_db()
+    doc = await db.services.find_one({"slug": slug_or_id})
+    if not doc:
+        try:
+            doc = await db.services.find_one({"_id": parse_object_id(slug_or_id, "service")})
+        except HTTPException:
+            doc = None
+    is_editor = bool(user and user.is_staff and user.has_permission("services:write"))
+    if not doc or (not doc.get("is_active", False) and not is_editor):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found.")
+    packages = await db.packages.find({"service_id": str(doc["_id"]), "is_active": True}).sort("order", 1).to_list(length=20)
+    out = serialize_doc(doc) or {}
+    out["packages"] = serialize_list(packages)
+    return out
+
+
+@router.post("/services", status_code=status.HTTP_201_CREATED)
+async def create_service(
+    payload: ServicePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("services:write")),
+) -> dict[str, object]:
+    db = get_db()
+    slug = slugify(payload.slug or payload.title)
+    if await db.services.find_one({"slug": slug}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Service slug '{slug}' already exists.")
+    now = utc_now()
+    doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
+    res = await db.services.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await write_audit_log(
+        db,
+        action="service.create",
+        resource_type="service",
+        resource_id=str(res.inserted_id),
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Created service '{doc['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(doc) or {}
+
+
+@router.patch("/services/{service_id}")
+async def update_service(
+    service_id: str,
+    payload: ServicePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("services:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(service_id, "service")
+    existing = await db.services.find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found.")
+    slug = slugify(payload.slug or payload.title)
+    conflict = await db.services.find_one({"slug": slug, "_id": {"$ne": oid}})
+    if conflict:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Service slug '{slug}' is already used.")
+    updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
+    await db.services.update_one({"_id": oid}, {"$set": updates})
+    updated = await db.services.find_one({"_id": oid})
+    await write_audit_log(
+        db,
+        action="service.update",
+        resource_type="service",
+        resource_id=service_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Updated service '{updates['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(updated) or {}
+
+
+@router.delete("/services/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_service(
+    service_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("services:write")),
+) -> None:
+    db = get_db()
+    oid = parse_object_id(service_id, "service")
+    res = await db.services.delete_one({"_id": oid})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found.")
+    await write_audit_log(
+        db,
+        action="service.delete",
+        resource_type="service",
+        resource_id=service_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted service {service_id}",
+        **get_request_meta(request),
+    )
+
+
+# -------------------- PACKAGES --------------------
+
+
+@router.get("/packages")
+async def list_packages(include_inactive: bool = Query(default=False)) -> dict[str, object]:
+    db = get_db()
+    query = {} if include_inactive else {"is_active": True}
+    docs = await db.packages.find(query).sort([("order", 1), ("price", 1)]).to_list(length=100)
+    return {"items": serialize_list(docs)}
+
+
+@router.post("/packages", status_code=status.HTTP_201_CREATED)
+async def create_package(
+    payload: PackagePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("packages:write")),
+) -> dict[str, object]:
+    db = get_db()
+    slug = slugify(payload.slug or payload.name)
+    if await db.packages.find_one({"slug": slug}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package slug already exists.")
+    now = utc_now()
+    doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
+    res = await db.packages.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await write_audit_log(
+        db,
+        action="package.create",
+        resource_type="package",
+        resource_id=str(res.inserted_id),
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Created package '{doc['name']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(doc) or {}
+
+
+@router.patch("/packages/{package_id}")
+async def update_package(
+    package_id: str,
+    payload: PackagePayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("packages:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(package_id, "package")
+    if not await db.packages.find_one({"_id": oid}):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package not found.")
+    slug = slugify(payload.slug or payload.name)
+    if await db.packages.find_one({"slug": slug, "_id": {"$ne": oid}}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package slug already in use.")
+    updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
+    await db.packages.update_one({"_id": oid}, {"$set": updates})
+    await write_audit_log(
+        db,
+        action="package.update",
+        resource_type="package",
+        resource_id=package_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Updated package '{updates['name']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(await db.packages.find_one({"_id": oid})) or {}
+
+
+@router.delete("/packages/{package_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_package(
+    package_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("packages:write")),
+) -> None:
+    db = get_db()
+    res = await db.packages.delete_one({"_id": parse_object_id(package_id, "package")})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package not found.")
+    await write_audit_log(
+        db,
+        action="package.delete",
+        resource_type="package",
+        resource_id=package_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted package {package_id}",
+        **get_request_meta(request),
+    )
+
+
+# -------------------- PORTFOLIO --------------------
+
+
+@router.get("/portfolio")
+async def list_portfolio(
+    include_unpublished: bool = Query(default=False),
+    category: str = Query(default=""),
+) -> dict[str, object]:
+    db = get_db()
+    query: dict[str, object] = {}
+    if not include_unpublished:
+        query["is_published"] = True
+    if category:
+        query["category"] = category
+    docs = await db.portfolio.find(query).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=100)
+    return {"items": serialize_list(docs)}
+
+
+@router.get("/portfolio/{slug_or_id}")
+async def get_portfolio_item(
+    slug_or_id: str,
+    user: AuthenticatedUser | None = Depends(get_optional_user),
+) -> dict[str, object]:
+    db = get_db()
+    doc = await db.portfolio.find_one({"slug": slug_or_id})
+    if not doc:
+        try:
+            doc = await db.portfolio.find_one({"_id": parse_object_id(slug_or_id, "portfolio item")})
+        except HTTPException:
+            doc = None
+    is_editor = bool(user and user.is_staff and user.has_permission("portfolio:write"))
+    if not doc or (not doc.get("is_published", False) and not is_editor):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio item not found.")
+    return serialize_doc(doc) or {}
+
+
+@router.post("/portfolio", status_code=status.HTTP_201_CREATED)
+async def create_portfolio_item(
+    payload: PortfolioPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("portfolio:write")),
+) -> dict[str, object]:
+    db = get_db()
+    slug = slugify(payload.slug or payload.title)
+    if await db.portfolio.find_one({"slug": slug}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Portfolio slug already exists.")
+    now = utc_now()
+    doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
+    res = await db.portfolio.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await write_audit_log(
+        db,
+        action="portfolio.create",
+        resource_type="portfolio",
+        resource_id=str(res.inserted_id),
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Created portfolio item '{doc['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(doc) or {}
+
+
+@router.patch("/portfolio/{item_id}")
+async def update_portfolio_item(
+    item_id: str,
+    payload: PortfolioPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("portfolio:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(item_id, "portfolio item")
+    if not await db.portfolio.find_one({"_id": oid}):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio item not found.")
+    slug = slugify(payload.slug or payload.title)
+    if await db.portfolio.find_one({"slug": slug, "_id": {"$ne": oid}}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Portfolio slug already in use.")
+    updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
+    await db.portfolio.update_one({"_id": oid}, {"$set": updates})
+    await write_audit_log(
+        db,
+        action="portfolio.update",
+        resource_type="portfolio",
+        resource_id=item_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Updated portfolio item '{updates['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(await db.portfolio.find_one({"_id": oid})) or {}
+
+
+@router.delete("/portfolio/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_portfolio_item(
+    item_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("portfolio:write")),
+) -> None:
+    db = get_db()
+    res = await db.portfolio.delete_one({"_id": parse_object_id(item_id, "portfolio item")})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio item not found.")
+    await write_audit_log(
+        db,
+        action="portfolio.delete",
+        resource_type="portfolio",
+        resource_id=item_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted portfolio item {item_id}",
+        **get_request_meta(request),
+    )
+
+
+# -------------------- BLOGS --------------------
+
+
+@router.get("/blogs")
+async def list_blogs(
+    include_drafts: bool = Query(default=False),
+    category: str = Query(default=""),
+    q: str = Query(default=""),
+) -> dict[str, object]:
+    db = get_db()
+    query: dict[str, object] = {}
+    if not include_drafts:
+        query["status"] = "published"
+    if category:
+        query["category"] = category
+    if q:
+        rx = safe_regex(q)
+        query["$or"] = [{"title": rx}, {"excerpt": rx}, {"tags": rx}]
+    docs = await db.blogs.find(query).sort([("published_at", -1), ("created_at", -1)]).to_list(length=100)
+    return {"items": serialize_list(docs)}
+
+
+@router.get("/blogs/{slug_or_id}")
+async def get_blog(
+    slug_or_id: str,
+    user: AuthenticatedUser | None = Depends(get_optional_user),
+) -> dict[str, object]:
+    db = get_db()
+    doc = await db.blogs.find_one({"slug": slug_or_id})
+    if not doc:
+        try:
+            doc = await db.blogs.find_one({"_id": parse_object_id(slug_or_id, "blog")})
+        except HTTPException:
+            doc = None
+    is_editor = bool(user and user.is_staff and user.has_permission("blogs:write"))
+    if not doc or (doc.get("status") != "published" and not is_editor):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found.")
+    return serialize_doc(doc) or {}
+
+
+@router.post("/blogs", status_code=status.HTTP_201_CREATED)
+async def create_blog(
+    payload: BlogPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("blogs:write")),
+) -> dict[str, object]:
+    db = get_db()
+    slug = slugify(payload.slug or payload.title)
+    if await db.blogs.find_one({"slug": slug}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article slug already exists.")
+    now = utc_now()
+    doc = {
+        **payload.model_dump(),
+        "slug": slug,
+        "published_at": now if payload.status == "published" else None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    res = await db.blogs.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await write_audit_log(
+        db,
+        action="blog.create",
+        resource_type="blog",
+        resource_id=str(res.inserted_id),
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Created blog article '{doc['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(doc) or {}
+
+
+@router.patch("/blogs/{blog_id}")
+async def update_blog(
+    blog_id: str,
+    payload: BlogPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("blogs:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(blog_id, "blog")
+    existing = await db.blogs.find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found.")
+    slug = slugify(payload.slug or payload.title)
+    if await db.blogs.find_one({"slug": slug, "_id": {"$ne": oid}}):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Article slug already in use.")
+    now = utc_now()
+    published_at = existing.get("published_at")
+    if payload.status == "published" and not published_at:
+        published_at = now
+    updates = {**payload.model_dump(), "slug": slug, "published_at": published_at, "updated_at": now}
+    await db.blogs.update_one({"_id": oid}, {"$set": updates})
+    await write_audit_log(
+        db,
+        action="blog.update",
+        resource_type="blog",
+        resource_id=blog_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Updated blog article '{updates['title']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(await db.blogs.find_one({"_id": oid})) or {}
+
+
+@router.delete("/blogs/{blog_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_blog(
+    blog_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("blogs:write")),
+) -> None:
+    db = get_db()
+    res = await db.blogs.delete_one({"_id": parse_object_id(blog_id, "blog")})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found.")
+    await write_audit_log(
+        db,
+        action="blog.delete",
+        resource_type="blog",
+        resource_id=blog_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted blog article {blog_id}",
+        **get_request_meta(request),
+    )
+
+
+# -------------------- TESTIMONIALS --------------------
+
+
+@router.get("/testimonials")
+async def list_testimonials(include_unpublished: bool = Query(default=False)) -> dict[str, object]:
+    db = get_db()
+    query = {} if include_unpublished else {"is_published": True}
+    docs = await db.testimonials.find(query).sort([("order", 1), ("created_at", -1)]).to_list(length=100)
+    return {"items": serialize_list(docs)}
+
+
+@router.post("/testimonials", status_code=status.HTTP_201_CREATED)
+async def create_testimonial(
+    payload: TestimonialPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("testimonials:write")),
+) -> dict[str, object]:
+    db = get_db()
+    now = utc_now()
+    doc = {**payload.model_dump(), "created_at": now, "updated_at": now}
+    res = await db.testimonials.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    await write_audit_log(
+        db,
+        action="testimonial.create",
+        resource_type="testimonial",
+        resource_id=str(res.inserted_id),
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Added testimonial from '{doc['author_name']}'",
+        **get_request_meta(request),
+    )
+    return serialize_doc(doc) or {}
+
+
+@router.patch("/testimonials/{testimonial_id}")
+async def update_testimonial(
+    testimonial_id: str,
+    payload: TestimonialPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("testimonials:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(testimonial_id, "testimonial")
+    if not await db.testimonials.find_one({"_id": oid}):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Testimonial not found.")
+    updates = {**payload.model_dump(), "updated_at": utc_now()}
+    await db.testimonials.update_one({"_id": oid}, {"$set": updates})
+    return serialize_doc(await db.testimonials.find_one({"_id": oid})) or {}
+
+
+@router.delete("/testimonials/{testimonial_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_testimonial(
+    testimonial_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("testimonials:write")),
+) -> None:
+    db = get_db()
+    res = await db.testimonials.delete_one({"_id": parse_object_id(testimonial_id, "testimonial")})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Testimonial not found.")
+    await write_audit_log(
+        db,
+        action="testimonial.delete",
+        resource_type="testimonial",
+        resource_id=testimonial_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted testimonial {testimonial_id}",
+        **get_request_meta(request),
+    )

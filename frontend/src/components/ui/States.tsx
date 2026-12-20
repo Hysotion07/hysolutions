@@ -1,0 +1,134 @@
+import React from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { humanizeStatus, statusTone } from '../../lib/format';
+import type { PaginationMeta } from '../../types';
+import { Icon } from './Icon';
+
+export function StatusChip({ status }: { status: string }) {
+  const tone = statusTone(status);
+  return <span className={`chip ${tone !== 'default' ? `chip-${tone}` : ''}`}>{humanizeStatus(status)}</span>;
+}
+
+export function LoadingState({ label = 'Loading data...' }: { label?: string }) {
+  return (
+    <div className="state-panel" role="status" aria-live="polite">
+      <div className="skeleton" style={{ height: 18, width: '40%', margin: '0 auto 12px' }} />
+      <div className="skeleton" style={{ height: 14, width: '65%', margin: '0 auto' }} />
+      <p className="text-sm text-muted mt-4 mb-0">{label}</p>
+    </div>
+  );
+}
+
+export function EmptyState({
+  icon = 'inbox',
+  title,
+  description,
+  action,
+}: {
+  icon?: string;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="state-panel">
+      <Icon name={icon} size={40} />
+      <h3 style={{ fontSize: '1.15rem' }}>{title}</h3>
+      <p className="text-sm" style={{ maxWidth: 460, margin: '0 auto 16px' }}>
+        {description}
+      </p>
+      {action}
+    </div>
+  );
+}
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="state-panel" role="alert">
+      <Icon name="error_outline" size={40} />
+      <h3 style={{ fontSize: '1.1rem' }}>Something went wrong</h3>
+      <p className="text-sm">{message}</p>
+      {onRetry && (
+        <button type="button" className="btn btn-tonal btn-sm" onClick={onRetry}>
+          <Icon name="refresh" size={18} />
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function PaginationBar({
+  meta,
+  onPageChange,
+}: {
+  meta?: PaginationMeta | null;
+  onPageChange: (page: number) => void;
+}) {
+  if (!meta || meta.total_pages <= 1) return null;
+  return (
+    <div className="flex items-center justify-between wrap gap-3 mt-4">
+      <span className="text-sm text-muted">
+        Page {meta.page} of {meta.total_pages} ({meta.total} total)
+      </span>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="btn btn-outlined btn-sm"
+          disabled={meta.page <= 1}
+          onClick={() => onPageChange(meta.page - 1)}
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          className="btn btn-outlined btn-sm"
+          disabled={meta.page >= meta.total_pages}
+          onClick={() => onPageChange(meta.page + 1)}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ProtectedRoute({
+  children,
+  requireStaff = false,
+  permission,
+}: {
+  children: React.ReactNode;
+  requireStaff?: boolean;
+  permission?: string;
+}) {
+  const { user, loading, can } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="container section">
+        <LoadingState label="Verifying your session..." />
+      </div>
+    );
+  }
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+  if (requireStaff && !user.is_staff) {
+    return <Navigate to="/portal" replace />;
+  }
+  if (permission && !can(permission)) {
+    return (
+      <div className="app-content">
+        <EmptyState
+          icon="lock"
+          title="Permission Required"
+          description={`Your role (${humanizeStatus(user.role)}) does not have access to this module (${permission}).`}
+        />
+      </div>
+    );
+  }
+  return <>{children}</>;
+}

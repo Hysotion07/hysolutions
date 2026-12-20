@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+pydantic[email]
+pydantic-settings
+google-auth
+requests
+motor
+pymongo
+PyJWT
+bcrypt
+python-multipart
+httpx
+reportlab
+aiofiles
+python-dotenv
+dnspython
+pillow

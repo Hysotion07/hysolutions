@@ -1,0 +1,43 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+*firebase-adminsdk*.json
+firebase-service-account.json
+serviceAccount*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.local
+npm-debug.log*
+
+# Uploads & runtime artifacts
+backend/private_uploads/*
+!backend/private_uploads/.gitkeep
+backend/public_uploads/*
+!backend/public_uploads/.gitkeep
+uploads/
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

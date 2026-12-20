@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: hy-solution-api
+    runtime: python
+    rootDir: backend
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ENABLE_API_DOCS
+        value: "true"
+      - key: PUBLIC_SITE_URL
+        value: https://hysolutions.co.in
+      - key: BACKEND_PUBLIC_URL
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://hysolutions.co.in,https://www.hysolutions.co.in
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_BACKEND
+        value: firestore
+      - key: FIREBASE_PROJECT_ID
+        value: hysolutions07-a9b17
+      - key: FIREBASE_DATABASE_ID
+        value: (default)
+      - key: FIREBASE_STORAGE_BUCKET
+        value: hysolutions07-a9b17.firebasestorage.app
+      - key: FIREBASE_CREDENTIALS_JSON
+        sync: false
+      - key: CASHFREE_ENV
+        value: sandbox
+      - key: CASHFREE_APP_ID
+        sync: false
+      - key: CASHFREE_SECRET_KEY
+        sync: false
+      - key: CASHFREE_WEBHOOK_SECRET
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: smtp
+      - key: EMAIL_FROM
+        value: support@hysolutions.co.in
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
