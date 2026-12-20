@@ -26,7 +26,13 @@ export function LoginPage() {
       const user = await login(email, password);
       showToast(`Welcome back, ${user.full_name}!`, 'success');
       if (from && typeof from === 'string') {
-        navigate(from, { replace: true });
+        const target =
+          user.is_staff && from.startsWith('/portal')
+            ? '/admin'
+            : !user.is_staff && from.startsWith('/admin')
+              ? '/portal'
+              : from;
+        navigate(target, { replace: true });
       } else {
         navigate(user.is_staff ? '/admin' : '/portal', { replace: true });
       }
@@ -134,6 +140,12 @@ export function RegisterPage() {
           <button type="submit" className="btn btn-gradient w-full btn-lg" disabled={loading}>
             {loading ? 'Creating Account...' : 'Create Account'}
           </button>
+          <p className="text-xs text-muted mt-3 mb-0" style={{ textAlign: 'center' }}>
+            By creating an account, you agree to our{' '}
+            <Link to="/terms-and-conditions">Terms &amp; Conditions</Link>,{' '}
+            <Link to="/privacy-policy">Privacy Policy</Link>, and{' '}
+            <Link to="/refund-policy">Refund Policy</Link>.
+          </p>
         </form>
         <p className="text-sm text-muted mt-6 mb-0" style={{ textAlign: 'center' }}>
           Already registered? <Link to="/login" className="font-semibold">Sign in</Link>
@@ -146,10 +158,12 @@ export function RegisterPage() {
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
     try {
       await apiRequest('/api/v1/auth/forgot-password', {
@@ -158,6 +172,8 @@ export function ForgotPasswordPage() {
         body: JSON.stringify({ email }),
       });
       setDone(true);
+    } catch (err: any) {
+      setError(err.message || 'Unable to process password reset request.');
     } finally {
       setLoading(false);
     }
@@ -167,21 +183,31 @@ export function ForgotPasswordPage() {
     <div className="auth-page">
       <SeoHead title="Forgot Password" noIndex />
       <div className="auth-card animate-in">
+        <div className="brand-mark mb-6">
+          <span className="brand-logo-box">HY</span>
+          <span>HY Solution 2.0</span>
+        </div>
         <h1 style={{ fontSize: '1.5rem' }}>Reset Password</h1>
+        {error && <div className="alert-banner error mb-4">{error}</div>}
         {done ? (
-          <div className="alert-banner success">
-            <Icon name="mark_email_read" />
-            <span>If an account matches that email, a password reset link has been sent.</span>
+          <div>
+            <div className="alert-banner success mb-4">
+              <Icon name="mark_email_read" />
+              <span>If an active account matches <strong>{email}</strong>, a password reset link valid for 30 minutes has been sent. Check your inbox and spam folder.</span>
+            </div>
+            <button type="button" className="btn btn-outlined w-full" onClick={() => setDone(false)}>
+              Send to a different email
+            </button>
           </div>
         ) : (
           <form onSubmit={submit}>
-            <p className="text-sm">Enter your registered email address to receive a password reset link.</p>
+            <p className="text-sm">Enter your registered email address and we'll send a secure link to reset your password.</p>
             <div className="field">
               <label htmlFor="fp-email">Email Address</label>
-              <input id="fp-email" type="email" className="input" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input id="fp-email" type="email" autoComplete="email" className="input" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
-            <button type="submit" className="btn btn-filled w-full" disabled={loading}>
-              {loading ? 'Sending...' : 'Send Reset Link'}
+            <button type="submit" className="btn btn-gradient w-full btn-lg" disabled={loading}>
+              {loading ? 'Sending Reset Link...' : 'Send Reset Link'}
             </button>
           </form>
         )}
@@ -197,12 +223,18 @@ export function ResetPasswordPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
     setLoading(true);
     try {
       await apiRequest('/api/v1/auth/reset-password', {
@@ -211,7 +243,7 @@ export function ResetPasswordPage() {
         body: JSON.stringify({ token, new_password: password }),
       });
       showToast('Password reset successfully. Please sign in.', 'success');
-      navigate('/login');
+      navigate('/login', { replace: true });
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -223,17 +255,59 @@ export function ResetPasswordPage() {
     <div className="auth-page">
       <SeoHead title="Set New Password" noIndex />
       <div className="auth-card animate-in">
+        <div className="brand-mark mb-6">
+          <span className="brand-logo-box">HY</span>
+          <span>HY Solution 2.0</span>
+        </div>
         <h1 style={{ fontSize: '1.5rem' }}>Set New Password</h1>
+        {!token && (
+          <div className="alert-banner warning mb-4">
+            <Icon name="warning" />
+            <span>Reset token is missing or invalid. Please request a fresh password reset link.</span>
+          </div>
+        )}
         {error && <div className="alert-banner error mb-4">{error}</div>}
         <form onSubmit={submit}>
           <div className="field">
             <label htmlFor="rp-pw">New Password</label>
-            <input id="rp-pw" type="password" minLength={8} className="input" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input
+              id="rp-pw"
+              type={showPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={8}
+              className="input"
+              required
+              disabled={!token}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <span className="field-hint">Minimum 8 characters with at least one letter and one number.</span>
           </div>
-          <button type="submit" className="btn btn-filled w-full" disabled={loading || !token}>
-            {loading ? 'Updating...' : 'Update Password'}
+          <div className="field">
+            <label htmlFor="rp-pw2">Confirm New Password</label>
+            <input
+              id="rp-pw2"
+              type={showPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={8}
+              className="input"
+              required
+              disabled={!token}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2 mb-4 text-xs text-muted">
+            <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} />
+            Show password
+          </label>
+          <button type="submit" className="btn btn-gradient w-full btn-lg" disabled={loading || !token}>
+            {loading ? 'Updating Password...' : 'Update Password'}
           </button>
         </form>
+        <p className="text-sm mt-6 mb-0">
+          {!token ? <Link to="/forgot-password">Request a new reset link</Link> : <Link to="/login">← Back to Sign In</Link>}
+        </p>
       </div>
     </div>
   );

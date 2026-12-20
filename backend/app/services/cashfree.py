@@ -89,7 +89,14 @@ class CashfreeClient:
         phone_digits = "".join(ch for ch in (customer_phone or "") if ch.isdigit())
         if len(phone_digits) < 10:
             phone_digits = "9999999999"
-        payload = {
+        order_meta: dict[str, str] = {}
+        # Cashfree PG API rejects non-HTTPS / localhost URLs in order_meta
+        if return_url and return_url.startswith("https://"):
+            order_meta["return_url"] = return_url
+        if notify_url and notify_url.startswith("https://"):
+            order_meta["notify_url"] = notify_url
+
+        payload: dict[str, Any] = {
             "order_id": order_id,
             "order_amount": round(float(order_amount), 2),
             "order_currency": order_currency.upper(),
@@ -99,20 +106,28 @@ class CashfreeClient:
                 "customer_email": customer_email,
                 "customer_phone": phone_digits[-10:],
             },
-            "order_meta": {
-                "return_url": return_url,
-                "notify_url": notify_url,
-            },
             "order_note": order_note[:200],
         }
+        if order_meta:
+            payload["order_meta"] = order_meta
         url = f"{self.settings.cashfree_base_url}/orders"
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(url, headers=self._headers(), json=payload)
         if resp.status_code >= 400:
             logger.error("Cashfree create_order error %s: %s", resp.status_code, resp.text[:500])
+            cf_msg = ""
+            try:
+                cf_msg = str(resp.json().get("message", "")).strip()
+            except Exception:
+                pass
+            detail = (
+                f"Cashfree rejected order creation: {cf_msg}"
+                if cf_msg
+                else "Unable to initiate payment order with Cashfree. Please check gateway credentials or try again."
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Unable to initiate payment order with Cashfree. Please check gateway credentials or try again.",
+                detail=detail,
             )
         return resp.json()
 

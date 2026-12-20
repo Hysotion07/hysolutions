@@ -231,22 +231,49 @@ class FirestoreAuthClient:
         else:
             raise RuntimeError("Firebase service account credentials are required for Firestore REST backend.")
         self._token_lock = asyncio.Lock()
-        self._http = httpx.AsyncClient(timeout=20.0)
+        self._http = httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0, connect=10.0),
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=25, keepalive_expiry=15.0),
+        )
 
     async def get_token(self) -> str:
         async with self._token_lock:
             now = time.time()
             expiry = self._creds.expiry.replace(tzinfo=timezone.utc).timestamp() if self._creds.expiry else 0
             if not self._creds.token or (expiry - now) < 120:
-                await asyncio.to_thread(self._creds.refresh, GoogleAuthRequest())
+                last_err: Exception | None = None
+                for attempt in range(3):
+                    try:
+                        await asyncio.to_thread(self._creds.refresh, GoogleAuthRequest())
+                        last_err = None
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        if attempt < 2:
+                            await asyncio.sleep(0.3 * (attempt + 1))
+                if last_err is not None:
+                    raise last_err
             return str(self._creds.token)
 
     async def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        token = await self.get_token()
-        headers = dict(kwargs.pop("headers", {}) or {})
-        headers["Authorization"] = f"Bearer {token}"
         url = path if path.startswith("https://") else f"{self.base_url}{path}"
-        return await self._http.request(method, url, headers=headers, **kwargs)
+        base_headers = dict(kwargs.pop("headers", {}) or {})
+        is_idempotent_read = method.upper() == "GET" or path.endswith(":runQuery")
+        attempts = 3 if is_idempotent_read else 1
+        last_exc: Exception | None = None
+        for attempt in range(attempts):
+            token = await self.get_token()
+            headers = {**base_headers, "Authorization": f"Bearer {token}"}
+            try:
+                return await self._http.request(method, url, headers=headers, **kwargs)
+            except (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+                last_exc = exc
+                if attempt + 1 < attempts:
+                    logger.warning("Retrying Firestore %s %s (attempt %d/%d): %s", method, path, attempt + 1, attempts, type(exc).__name__)
+                    await asyncio.sleep(0.25 * (attempt + 1))
+                    continue
+                raise
+        raise last_exc or RuntimeError("Firestore request failed")
 
     async def close(self) -> None:
         await self._http.aclose()

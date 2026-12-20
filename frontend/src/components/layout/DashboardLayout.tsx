@@ -109,6 +109,12 @@ export function DashboardLayout({
         </nav>
 
         <div style={{ borderTop: '1px solid var(--md-outline-variant)', paddingTop: 12, marginTop: 12 }}>
+          {user?.is_staff && title === 'Customer Portal' && (
+            <Link to="/admin" className="sidebar-link" style={{ color: 'var(--md-primary)', fontWeight: 600 }}>
+              <Icon name="admin_panel_settings" size={20} />
+              <span>Admin Console</span>
+            </Link>
+          )}
           <Link to="/" className="sidebar-link">
             <Icon name="open_in_new" size={20} />
             <span>Public Website</span>

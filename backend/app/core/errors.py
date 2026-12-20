@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -71,6 +72,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             message="Validation failed. Please check the submitted fields.",
             code="VALIDATION_ERROR",
             details=sanitized,
+        )
+
+    @app.exception_handler(httpx.TransportError)
+    async def upstream_transport_handler(_: Request, exc: Exception) -> JSONResponse:
+        logger.warning("Upstream network error: %s: %s", type(exc).__name__, exc)
+        return api_error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            message="Temporary network issue connecting to Cloud Firestore. Please try again in a moment.",
+            code="DATABASE_NETWORK_ERROR",
         )
 
     @app.exception_handler(ServerSelectionTimeoutError)

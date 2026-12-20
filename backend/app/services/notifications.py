@@ -94,7 +94,13 @@ async def send_email(
                 )
                 return resp.status_code < 300
         # Console mode for local development
-        logger.info("[EMAIL:console] To=%s | Subject=%s | Body=%s", to_email, subject, body_text)
+        logger.info(
+            "[EMAIL:console] To=%s | Subject=%s | Body=%s | Link=%s",
+            to_email,
+            subject,
+            body_text,
+            (action_url if action_url.startswith("http") else f"{settings.public_site_url}{action_url}") if action_url else "—",
+        )
         return True
     except Exception as exc:
         logger.warning("Email delivery failed for %s: %s", to_email, exc)

@@ -31,7 +31,7 @@ services:
       - key: FIREBASE_CREDENTIALS_JSON
         sync: false
       - key: CASHFREE_ENV
-        value: sandbox
+        value: production
       - key: CASHFREE_APP_ID
         sync: false
       - key: CASHFREE_SECRET_KEY

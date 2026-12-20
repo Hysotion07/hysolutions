@@ -198,7 +198,10 @@ export function PublicLayout() {
 
           <div className="footer-bottom">
             <span>© {new Date().getFullYear()} {footer.copyright_text || `${companyName}. All rights reserved.`}</span>
-            <div className="flex gap-4">
+            <div className="flex gap-4 wrap">
+              <Link to="/privacy-policy" className="text-muted">Privacy Policy</Link>
+              <Link to="/terms-and-conditions" className="text-muted">Terms &amp; Conditions</Link>
+              <Link to="/refund-policy" className="text-muted">Refund Policy</Link>
               <a href="/sitemap.xml" className="text-muted">Sitemap</a>
               <a href="/robots.txt" className="text-muted">Robots</a>
             </div>

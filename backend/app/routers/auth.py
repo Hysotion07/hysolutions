@@ -286,35 +286,55 @@ async def change_password(
 
 
 @router.post("/forgot-password", dependencies=[Depends(auth_limiter)])
-async def forgot_password(payload: ForgotPasswordRequest) -> dict[str, str]:
+async def forgot_password(payload: ForgotPasswordRequest, request: Request) -> dict[str, str]:
     db = get_db()
     settings = get_settings()
     email = payload.email.lower().strip()
     user_doc = await db.users.find_one({"email": email})
     # Always return generic message to avoid account enumeration
-    if user_doc and user_doc.get("is_active", True):
+    if user_doc and user_doc.get("is_active", user_doc.get("isActive", True)):
+        user_id = str(user_doc["_id"])
+        # Invalidate any prior unused reset links for this user
+        await db.password_reset_tokens.update_many(
+            {"user_id": user_id, "used": False},
+            {"$set": {"used": True}},
+        )
         raw_token = generate_opaque_token(32)
         await db.password_reset_tokens.insert_one(
             {
-                "user_id": str(user_doc["_id"]),
+                "user_id": user_id,
                 "token_hash": hash_token(raw_token),
                 "used": False,
                 "expires_at": utc_now() + timedelta(minutes=settings.password_reset_expire_minutes),
                 "created_at": utc_now(),
             }
         )
+        origin = (request.headers.get("origin") or "").rstrip("/")
+        site_base = origin if origin in settings.cors_origin_list else settings.public_site_url
+        reset_url = f"{site_base}/reset-password?token={raw_token}"
         await send_email(
             to_email=email,
             subject="Reset your HY Solution password",
-            body_text=f"We received a request to reset your password. This link expires in {settings.password_reset_expire_minutes} minutes.",
-            action_url=f"/reset-password?token={raw_token}",
+            body_text=f"We received a request to reset your password. Use the button below to choose a new password. This link expires in {settings.password_reset_expire_minutes} minutes.",
+            action_url=reset_url,
             action_label="Reset Password",
+        )
+        await write_audit_log(
+            db,
+            action="auth.password_reset_requested",
+            resource_type="user",
+            resource_id=user_id,
+            actor_id=user_id,
+            actor_email=email,
+            actor_role=str(user_doc.get("role", "customer")),
+            summary=f"Password reset link issued for {email}",
+            **get_request_meta(request),
         )
     return {"message": "If an account exists for that email, a password reset link has been sent."}
 
 
 @router.post("/reset-password", dependencies=[Depends(auth_limiter)])
-async def reset_password(payload: ResetPasswordRequest) -> dict[str, str]:
+async def reset_password(payload: ResetPasswordRequest, request: Request) -> dict[str, str]:
     db = get_db()
     token_hash = hash_token(payload.token)
     record = await db.password_reset_tokens.find_one({"token_hash": token_hash, "used": False})
@@ -341,4 +361,22 @@ async def reset_password(payload: ResetPasswordRequest) -> dict[str, str]:
     )
     await db.password_reset_tokens.update_one({"_id": record["_id"]}, {"$set": {"used": True}})
     await db.refresh_tokens.update_many({"user_id": str(user_oid)}, {"$set": {"revoked": True}})
+    await write_audit_log(
+        db,
+        action="auth.password_reset_completed",
+        resource_type="user",
+        resource_id=str(user_oid),
+        actor_id=str(user_oid),
+        actor_email=str(user_doc.get("email", "")),
+        actor_role=str(user_doc.get("role", "customer")),
+        summary="Password reset completed using verified token.",
+        **get_request_meta(request),
+    )
+    await send_email(
+        to_email=str(user_doc.get("email", "")),
+        subject="Your HY Solution password was changed",
+        body_text="Your account password was recently reset. If this was not you, contact support@hysolutions.co.in immediately.",
+        action_url="/login",
+        action_label="Sign In",
+    )
     return {"message": "Password has been reset successfully. You may now sign in."}

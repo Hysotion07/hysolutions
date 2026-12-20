@@ -47,6 +47,7 @@ import { AboutPage } from './pages/public/AboutPage';
 import { BlogDetailPage, BlogPage } from './pages/public/BlogPages';
 import { ContactPage } from './pages/public/ContactPage';
 import { HomePage } from './pages/public/HomePage';
+import { PrivacyPolicyPage, RefundPolicyPage, TermsPage } from './pages/public/LegalPages';
 import { PortfolioDetailPage, PortfolioPage } from './pages/public/PortfolioPages';
 import { PricingPage } from './pages/public/PricingPage';
 import { ServiceDetailPage, ServicesPage } from './pages/public/ServicesPages';
@@ -162,6 +163,9 @@ export function App() {
         <Route path="/blog" element={<BlogPage />} />
         <Route path="/blog/:slug" element={<BlogDetailPage />} />
         <Route path="/contact" element={<ContactPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms-and-conditions" element={<TermsPage />} />
+        <Route path="/refund-policy" element={<RefundPolicyPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

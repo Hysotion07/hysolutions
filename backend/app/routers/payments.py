@@ -156,8 +156,14 @@ async def create_payment_order(
 
     payment_number = await next_sequence(db, "PAY")
     cf_order_id_local = f"HY_{payment_number.replace('-', '_')}"
-    return_url = f"{settings.public_site_url}/portal/payments?order_id={{order_id}}"
-    notify_url = f"{settings.backend_public_url}/api/v1/webhooks/cashfree"
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    frontend_base = origin if origin in settings.cors_origin_list else settings.public_site_url
+    return_url = f"{frontend_base}/portal/payments?order_id={{order_id}}"
+    notify_url = (
+        f"{settings.backend_public_url}/api/v1/webhooks/cashfree"
+        if settings.backend_public_url.startswith("https://")
+        else ""
+    )
 
     cf_client = CashfreeClient()
     cf_response = await cf_client.create_order(

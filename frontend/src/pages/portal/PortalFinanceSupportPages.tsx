@@ -10,10 +10,30 @@ import { apiRequest, downloadProtectedFile } from '../../lib/api';
 import { formatCurrency, formatDate, formatDateTime } from '../../lib/format';
 import type { InvoiceItem, PaymentItem, QuotationItem, TicketItem } from '../../types';
 
-async function launchCashfreeCheckout(sessionId: string, environment: 'sandbox' | 'production') {
+async function launchCashfreeCheckout(
+  sessionId: string,
+  orderId: string,
+  environment: 'sandbox' | 'production'
+): Promise<{ verified?: boolean; message?: string }> {
   const cf = await loadCashfree({ mode: environment });
   if (!cf) throw new Error('Unable to load Cashfree checkout SDK.');
-  return cf.checkout({ paymentSessionId: sessionId, redirectTarget: '_self' });
+  const result = await cf.checkout({ paymentSessionId: sessionId, redirectTarget: '_modal' });
+  if (result?.error) {
+    return { verified: false, message: result.error.message || 'Payment window closed or failed.' };
+  }
+  if (result?.paymentDetails || !result?.redirect) {
+    const verifyRes = await apiRequest<{ verified: boolean; gateway_status?: string }>(
+      `/api/v1/payments/${encodeURIComponent(orderId)}/verify`,
+      { method: 'POST' }
+    );
+    return {
+      verified: verifyRes.verified,
+      message: verifyRes.verified
+        ? 'Payment verified and invoice generated!'
+        : `Payment status: ${verifyRes.gateway_status || 'PENDING'}`,
+    };
+  }
+  return {};
 }
 
 export function PortalQuotationsPage() {
@@ -54,7 +74,15 @@ export function PortalQuotationsPage() {
           body: JSON.stringify({ quotation_id: q.id, payment_type: paymentType }),
         }
       );
-      await launchCashfreeCheckout(order.checkout.payment_session_id, order.checkout.environment);
+      const outcome = await launchCashfreeCheckout(
+        order.checkout.payment_session_id,
+        order.checkout.order_id,
+        order.checkout.environment
+      );
+      if (outcome.message) {
+        showToast(outcome.message, outcome.verified ? 'success' : 'info');
+      }
+      void load();
     } catch (err: any) {
       showToast(err.message, 'error');
     } finally {
@@ -222,11 +250,20 @@ export function PortalInvoicesPage() {
 
   const payInvoice = async (inv: InvoiceItem) => {
     try {
-      const order = await apiRequest<{ checkout: { payment_session_id: string; environment: 'sandbox' | 'production' } }>('/api/v1/payments/orders', {
+      const order = await apiRequest<{ checkout: { order_id: string; payment_session_id: string; environment: 'sandbox' | 'production' } }>('/api/v1/payments/orders', {
         method: 'POST',
         body: JSON.stringify({ invoice_id: inv.id, payment_type: 'invoice' }),
       });
-      await launchCashfreeCheckout(order.checkout.payment_session_id, order.checkout.environment);
+      const outcome = await launchCashfreeCheckout(
+        order.checkout.payment_session_id,
+        order.checkout.order_id,
+        order.checkout.environment
+      );
+      if (outcome.message) {
+        showToast(outcome.message, outcome.verified ? 'success' : 'info');
+      }
+      const r = await apiRequest<{ items: InvoiceItem[] }>('/api/v1/invoices');
+      setInvoices(r.items);
     } catch (err: any) { showToast(err.message, 'error'); }
   };
 

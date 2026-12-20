@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { SeoHead } from '../../components/ui/SeoHead';
@@ -55,7 +56,17 @@ export function AdminPaymentsPage() {
       <SeoHead title="Payments" noIndex />
       <div className="page-title-row"><div><h1>Payments</h1><p className="text-muted mb-0">Server-verified Cashfree transactions, status reconciliation, and refunds.</p></div></div>
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : items.length === 0 ? (
-        <EmptyState icon="payments" title="No payments yet" description="Verified Cashfree transactions from the Customer Portal appear here." />
+        <EmptyState
+          icon="payments"
+          title="No payments yet"
+          description="To accept or test a Cashfree payment: create & send a Quotation (or issue an Invoice) for a customer account, then sign into the Customer Portal (/portal/quotations or /portal/invoices) to pay securely."
+          action={
+            <div className="flex gap-2 justify-center wrap">
+              <Link to="/admin/quotations" className="btn btn-filled btn-sm">Create Quotation</Link>
+              <Link to="/admin/invoices" className="btn btn-tonal btn-sm">Issue Invoice</Link>
+            </div>
+          }
+        />
       ) : (
         <div className="table-wrap">
           <table className="data-table">

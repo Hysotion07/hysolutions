@@ -16,6 +16,10 @@ router = APIRouter(tags=["System & SEO"])
 async def health_check() -> dict[str, object]:
     settings = get_settings()
     db_ok = await ping_database()
+    email_configured = (
+        (settings.email_provider == "smtp" and bool(settings.smtp_host and settings.smtp_username and settings.smtp_password))
+        or (settings.email_provider == "resend" and bool(settings.resend_api_key))
+    )
     return {
         "status": "ok" if db_ok else "degraded",
         "service": settings.app_name,
@@ -25,6 +29,7 @@ async def health_check() -> dict[str, object]:
         "database_connected": db_ok,
         "cashfree_configured": settings.cashfree_configured,
         "email_provider": settings.email_provider,
+        "email_configured": email_configured,
     }
 
 
@@ -64,6 +69,9 @@ async def sitemap_xml() -> Response:
         "/pricing",
         "/blog",
         "/contact",
+        "/privacy-policy",
+        "/terms-and-conditions",
+        "/refund-policy",
     ]
     urls: list[tuple[str, str]] = [(f"{base}{p}", "") for p in static_paths]
 

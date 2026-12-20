@@ -108,6 +108,29 @@ async def test_auth_lifecycle_and_rbac(test_ctx):
     assert (await client.get("/api/v1/roles", headers=_auth(sa_tok))).status_code == 200
     assert (await client.get("/api/v1/audit-logs", headers=_auth(sa_tok))).status_code == 200
 
+    # Forgot password -> reset password -> old password fails -> new password works -> token replay rejected
+    captured_urls: list[str] = []
+
+    async def _fake_email(**kwargs):
+        if kwargs.get("action_url"):
+            captured_urls.append(str(kwargs["action_url"]))
+        return True
+
+    with patch("app.routers.auth.send_email", new=_fake_email):
+        fp = await client.post("/api/v1/auth/forgot-password", json={"email": "alice@example.com"}, headers={"Origin": "http://localhost:5173"})
+    assert fp.status_code == 200
+    assert len(captured_urls) == 1
+    assert captured_urls[0].startswith("http://localhost:5173/reset-password?token=")
+    raw_token = captured_urls[0].split("token=", 1)[1]
+
+    rp = await client.post("/api/v1/auth/reset-password", json={"token": raw_token, "new_password": "NewPassword456"})
+    assert rp.status_code == 200
+    # Replay must fail
+    assert (await client.post("/api/v1/auth/reset-password", json={"token": raw_token, "new_password": "OtherPassword789"})).status_code == 400
+    # Old password fails, new password works
+    assert (await client.post("/api/v1/auth/login", json={"email": "alice@example.com", "password": "Password123"})).status_code == 401
+    assert (await client.post("/api/v1/auth/login", json={"email": "alice@example.com", "password": "NewPassword456"})).status_code == 200
+
 
 @pytest.mark.asyncio
 async def test_end_to_end_business_workflow_and_isolation(test_ctx):
