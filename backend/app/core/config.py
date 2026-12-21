@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
     password_reset_expire_minutes: int = 30
+    email_verification_expire_hours: int = 24
+    email_verification_cooldown_seconds: int = 60
 
     # CORS
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://hysolutions.co.in,https://www.hysolutions.co.in"
@@ -69,6 +71,8 @@ class Settings(BaseSettings):
     email_provider: Literal["console", "smtp", "resend"] = "console"
     email_from: str = "support@hysolutions.co.in"
     email_from_name: str = "HY Solution"
+    welcome_email_from: str = "welcome@hysolutions.co.in"
+    welcome_email_from_name: str = "HY Solutions"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

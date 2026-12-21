@@ -3,8 +3,8 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { apiRequest } from '../../lib/api';
-import { humanizeStatus } from '../../lib/format';
 import { Icon } from '../ui/Icon';
+import { ProfileMenu } from './ProfileMenu';
 
 export interface NavGroup {
   label: string;
@@ -68,9 +68,11 @@ export function DashboardLayout({
       <aside className={`app-sidebar ${sidebarOpen ? 'open' : ''}`} aria-label={`${title} navigation`}>
         <div className="flex items-center justify-between mb-4" style={{ padding: '4px 8px' }}>
           <Link to="/" className="brand-mark">
-            <span className="brand-logo-box">HY</span>
+            <span className="brand-logo-box">
+              <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+            </span>
             <div>
-              <div style={{ fontSize: '0.98rem', lineHeight: 1.1 }}>HY Solution</div>
+              <div style={{ fontSize: '0.98rem', lineHeight: 1.1 }}>HY Solutions</div>
               <div className="text-xs text-muted">{title}</div>
             </div>
           </Link>
@@ -158,11 +160,8 @@ export function DashboardLayout({
               <Icon name="notifications" />
               {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
             </Link>
-            <div className="flex items-center gap-2" style={{ paddingLeft: 8, borderLeft: '1px solid var(--md-outline-variant)' }}>
-              <div style={{ textAlign: 'right', lineHeight: 1.2 }}>
-                <div className="text-sm font-semibold">{user?.full_name}</div>
-                <div className="text-xs text-muted">{humanizeStatus(user?.role || '')}</div>
-              </div>
+            <div style={{ paddingLeft: 8, borderLeft: '1px solid var(--md-outline-variant)' }}>
+              <ProfileMenu compact />
             </div>
           </div>
         </header>

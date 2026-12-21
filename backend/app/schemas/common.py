@@ -69,12 +69,112 @@ class ChangePasswordRequest(BaseModel):
         return _check_password_strength(v)
 
 
+AvatarPreset = Literal[
+    "classic_navy",
+    "studio_creator",
+    "tech_builder",
+    "creative_spark",
+    "minimal_pro",
+    "warm_mentor",
+    "bold_designer",
+    "calm_strategist",
+]
+
+AvatarStyle = Literal["2d", "3d"]
+
+AvatarSkinTone = Literal["fair", "light", "medium", "tan", "brown", "deep"]
+
+AvatarHairStyle = Literal[
+    "short",
+    "fade",
+    "side_part",
+    "wavy",
+    "curly",
+    "long",
+    "bun",
+    "bob",
+    "ponytail",
+    "none",
+]
+
+AvatarHairColor = Literal[
+    "black",
+    "espresso",
+    "chestnut",
+    "auburn",
+    "blonde",
+    "silver",
+    "navy",
+    "violet",
+]
+
+AvatarExpression = Literal["smile", "grin", "calm", "wink", "confident", "curious"]
+
+AvatarClothingStyle = Literal["blazer", "hoodie", "collar_shirt", "sweater", "tshirt", "kurta"]
+
+AvatarClothingColor = Literal["navy", "royal", "slate", "emerald", "burgundy", "white", "amber", "indigo"]
+
+AvatarAccessory = Literal["none", "glasses", "round_glasses", "sunglasses", "headphones", "earrings", "cap"]
+
+AvatarBackground = Literal[
+    "navy_glow",
+    "royal_mist",
+    "ice_blue",
+    "slate_soft",
+    "emerald_breeze",
+    "sunset_warm",
+    "lavender_pop",
+    "charcoal_pro",
+    "solid_navy",
+    "solid_royal",
+    "solid_ice",
+    "solid_white",
+]
+
+ThemePreference = Literal["light", "dark", "system"]
+
+
+class AvatarConfig(BaseModel):
+    preset: AvatarPreset = "classic_navy"
+    style: AvatarStyle = "3d"
+    skin_tone: AvatarSkinTone = "medium"
+    hair_style: AvatarHairStyle = "short"
+    hair_color: AvatarHairColor = "black"
+    expression: AvatarExpression = "smile"
+    clothing_style: AvatarClothingStyle = "blazer"
+    clothing_color: AvatarClothingColor = "navy"
+    accessory: AvatarAccessory = "none"
+    background: AvatarBackground = "navy_glow"
+
+
+class NotificationPreferences(BaseModel):
+    account_alerts: bool = True
+    product_updates: bool = True
+    promotional_emails: bool = False
+    newsletter: bool = False
+
+
 class ProfileUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    first_name: str | None = Field(default=None, min_length=1, max_length=60)
+    last_name: str | None = Field(default=None, max_length=60)
+    display_name: str | None = Field(default=None, max_length=80)
     phone: str | None = Field(default=None, max_length=24)
     company_name: str | None = Field(default=None, max_length=120)
     address: str | None = Field(default=None, max_length=300)
     gstin: str | None = Field(default=None, max_length=32)
+    avatar_config: AvatarConfig | None = None
+    theme_preference: ThemePreference | None = None
+    notification_preferences: NotificationPreferences | None = None
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+
+
+class AccountDeletionRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    reason: str = Field(default="", max_length=500)
 
 
 class AdminUserCreateRequest(BaseModel):

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSite } from '../../context/SiteContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Icon } from '../ui/Icon';
+import { ProfileMenu } from './ProfileMenu';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
@@ -32,7 +33,9 @@ export function PublicLayout() {
       <header className="site-header">
         <div className="container site-header-inner">
           <Link to="/" className="brand-mark" aria-label={`${companyName} Home`}>
-            <span className="brand-logo-box">HY</span>
+            <span className="brand-logo-box">
+              <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+            </span>
             <span>{companyName}</span>
           </Link>
 
@@ -61,17 +64,14 @@ export function PublicLayout() {
             </button>
 
             {user ? (
-              <Link to={portalPath} className="btn btn-filled btn-sm header-cta-desktop">
-                <Icon name={user.is_staff ? 'admin_panel_settings' : 'dashboard'} size={18} />
-                {user.is_staff ? 'Admin' : 'Portal'}
-              </Link>
+              <ProfileMenu />
             ) : (
               <>
                 <Link to="/login" className="btn btn-outlined btn-sm header-cta-desktop">
                   Login
                 </Link>
-                <Link to="/contact" className="btn btn-gradient btn-sm header-cta-desktop">
-                  Start Project
+                <Link to="/register" className="btn btn-filled btn-sm header-cta-desktop">
+                  Register
                 </Link>
               </>
             )}
@@ -94,7 +94,9 @@ export function PublicLayout() {
           <aside className="mobile-drawer" aria-label="Mobile navigation">
             <div className="flex items-center justify-between mb-4">
               <span className="brand-mark">
-                <span className="brand-logo-box">HY</span>
+                <span className="brand-logo-box">
+                  <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+                </span>
                 <span>{companyName}</span>
               </span>
               <button
@@ -119,16 +121,27 @@ export function PublicLayout() {
             ))}
             <div className="mt-6 flex-col gap-3">
               {user ? (
-                <Link to={portalPath} className="btn btn-filled w-full" onClick={() => setDrawerOpen(false)}>
-                  Go to {user.is_staff ? 'Admin Dashboard' : 'Customer Portal'}
-                </Link>
+                <>
+                  <Link to={portalPath} className="btn btn-filled w-full" onClick={() => setDrawerOpen(false)}>
+                    Go to {user.is_staff ? 'Admin Dashboard' : 'My Dashboard'}
+                  </Link>
+                  <Link to="/portal/profile" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                    My Profile
+                  </Link>
+                  <Link to="/portal/avatar" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                    Create Avatar
+                  </Link>
+                  <Link to="/portal/settings" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                    Account Settings
+                  </Link>
+                </>
               ) : (
                 <>
                   <Link to="/login" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
                     Login
                   </Link>
-                  <Link to="/register" className="btn btn-gradient w-full" onClick={() => setDrawerOpen(false)}>
-                    Create Account
+                  <Link to="/register" className="btn btn-filled w-full" onClick={() => setDrawerOpen(false)}>
+                    Register
                   </Link>
                 </>
               )}
@@ -145,9 +158,10 @@ export function PublicLayout() {
         <div className="container">
           <div className="footer-grid">
             <div>
-              <div className="brand-mark mb-4">
-                <span className="brand-logo-box">HY</span>
-                <span>{companyName}</span>
+              <div className="mb-4">
+                <span className="brand-logo-full-wrap">
+                  <img src="/hy-solutions-logo.png" alt={companyName} className="brand-logo-full" />
+                </span>
               </div>
               <p className="text-sm mb-2">{footer.summary || tagline}</p>
               <p className="text-xs text-muted">{tagline}</p>

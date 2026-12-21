@@ -1,27 +1,53 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { UserAvatar } from '../../components/avatar/UserAvatar';
 import { Icon } from '../../components/ui/Icon';
+import { PasswordInput } from '../../components/ui/PasswordInput';
 import { SeoHead } from '../../components/ui/SeoHead';
 import { EmptyState, ErrorState, LoadingState, StatusChip } from '../../components/ui/States';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiRequest, downloadProtectedFile } from '../../lib/api';
+import { apiRequest, downloadProtectedFile, setTokens } from '../../lib/api';
 import { formatBytes, formatCurrency, formatDate } from '../../lib/format';
-import type { DocumentItem, ProjectItem } from '../../types';
+import type { AccountActivityItem, DocumentItem, ProjectItem, User } from '../../types';
 
 export function PortalDashboardPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [summary, setSummary] = useState<any>(null);
+  const [activity, setActivity] = useState<AccountActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [sendingVerify, setSendingVerify] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setSummary(await apiRequest('/api/v1/portal/summary')); }
-    catch (err: any) { setError(err.message); }
-    finally { setLoading(false); }
+    try {
+      const [sumRes, actRes] = await Promise.all([
+        apiRequest('/api/v1/portal/summary'),
+        apiRequest<{ items: AccountActivityItem[] }>('/api/v1/auth/activity').catch(() => ({ items: [] })),
+      ]);
+      setSummary(sumRes);
+      setActivity(actRes.items || []);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  const sendVerify = async () => {
+    setSendingVerify(true);
+    try {
+      const res = await apiRequest<{ message: string }>('/api/v1/auth/send-verification', { method: 'POST' });
+      showToast(res.message, 'success');
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    } finally {
+      setSendingVerify(false);
+    }
+  };
 
   if (loading) return <LoadingState label="Loading your portal..." />;
   if (error) return <ErrorState message={error} onRetry={load} />;
@@ -29,16 +55,47 @@ export function PortalDashboardPage() {
 
   return (
     <div className="animate-in">
-      <SeoHead title="Customer Portal" noIndex />
-      <div className="page-title-row">
-        <div>
-          <h1>Welcome, {user?.full_name}</h1>
-          <p className="text-muted mb-0">Track your projects, approve quotations, manage documents, pay invoices, and contact support.</p>
+      <SeoHead title="My Dashboard" noIndex />
+
+      <div className="account-hero-card">
+        <div className="flex items-center gap-4 wrap">
+          <UserAvatar config={user?.avatar_config} size={76} name={user?.full_name} />
+          <div>
+            <h1 style={{ fontSize: '1.6rem', marginBottom: 4 }}>
+              Welcome, {user?.display_name || user?.full_name}
+            </h1>
+            <div className="account-hero-meta">{user?.email}</div>
+            <div className="flex gap-2 wrap items-center mt-2">
+              <span className={`chip ${user?.email_verified ? 'chip-success' : 'chip-warning'}`}>
+                <Icon name={user?.email_verified ? 'verified' : 'mark_email_unread'} size={14} />
+                {user?.email_verified ? 'Email Verified' : 'Verification Pending'}
+              </span>
+              {user?.created_at && (
+                <span className="account-hero-meta">Member since {formatDate(user.created_at)}</span>
+              )}
+            </div>
+          </div>
         </div>
-        <Link to="/contact" className="btn btn-gradient btn-sm">
-          <Icon name="add_circle" size={18} />
-          New Project Enquiry
-        </Link>
+
+        <div className="flex gap-2 wrap">
+          {!user?.email_verified && (
+            <button type="button" className="btn btn-sm" style={{ background: '#ffffff', color: '#101C35' }} disabled={sendingVerify} onClick={() => void sendVerify()}>
+              {sendingVerify ? 'Sending...' : 'Verify Email'}
+            </button>
+          )}
+          <Link to="/portal/profile" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+            Edit Profile
+          </Link>
+          <Link to="/portal/avatar" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+            Create Avatar
+          </Link>
+          <Link to="/portal/settings" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+            Settings
+          </Link>
+          <Link to="/portal/settings?tab=security" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+            Security
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-4 mb-6">
@@ -60,7 +117,7 @@ export function PortalDashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-2">
+      <div className="grid grid-2 mb-6">
         <div className="card">
           <div className="flex justify-between items-center mb-4">
             <h3 className="mb-0" style={{ fontSize: '1.1rem' }}>Your Projects</h3>
@@ -92,7 +149,7 @@ export function PortalDashboardPage() {
             <Link to="/portal/quotations" className="text-sm font-medium">View all →</Link>
           </div>
           {(summary.pending_quotes || []).length === 0 ? (
-            <EmptyState icon="check_circle" title="All caught up" description="New quotations sent by HY Solution will show up here for your review and approval." />
+            <EmptyState icon="check_circle" title="All caught up" description="New quotations sent by HY Solutions will show up here for your review and approval." />
           ) : (
             <div className="flex-col gap-3">
               {summary.pending_quotes.map((q: any) => (
@@ -107,6 +164,28 @@ export function PortalDashboardPage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="card">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="mb-0" style={{ fontSize: '1.1rem' }}>Recent Account Activity</h3>
+          <Link to="/portal/settings?tab=security" className="text-sm font-medium">Security settings →</Link>
+        </div>
+        {activity.length === 0 ? (
+          <p className="text-sm text-muted mb-0">No account activity recorded yet.</p>
+        ) : (
+          <div className="flex-col">
+            {activity.slice(0, 8).map((item) => (
+              <div key={item.id} className="setting-row">
+                <div>
+                  <div className="font-medium text-sm">{item.summary}</div>
+                  <div className="text-xs text-muted">{item.action} · {formatDate(item.created_at)}</div>
+                </div>
+                {item.ip_address && <span className="chip">{item.ip_address}</span>}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -337,58 +416,122 @@ export function PortalDocumentsPage() {
 }
 
 export function PortalProfilePage() {
-  const { user, refreshUser } = useAuth();
+  const { user, updateLocalUser } = useAuth();
   const { showToast } = useToast();
   const [form, setForm] = useState({
-    full_name: user?.full_name || '',
+    first_name: user?.first_name || '',
+    last_name: user?.last_name || '',
+    display_name: user?.display_name || user?.full_name || '',
     phone: user?.phone || '',
     company_name: user?.company_name || '',
     address: user?.address || '',
     gstin: user?.gstin || '',
   });
   const [pwForm, setPwForm] = useState({ current_password: '', new_password: '' });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    setForm({
+      first_name: user.first_name || '',
+      last_name: user.last_name || '',
+      display_name: user.display_name || user.full_name || '',
+      phone: user.phone || '',
+      company_name: user.company_name || '',
+      address: user.address || '',
+      gstin: user.gstin || '',
+    });
+  }, [user]);
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      await apiRequest('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(form) });
-      await refreshUser();
+      const updated = await apiRequest<User>('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(form) });
+      updateLocalUser(updated);
       showToast('Profile updated.', 'success');
     } catch (err: any) { showToast(err.message, 'error'); }
+    finally { setSaving(false); }
   };
 
   const changePw = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/v1/auth/change-password', { method: 'POST', body: JSON.stringify(pwForm) });
+      const res = await apiRequest<{ message: string; access_token?: string; refresh_token?: string; user?: User }>(
+        '/api/v1/auth/change-password',
+        { method: 'POST', body: JSON.stringify(pwForm) }
+      );
+      if (res.access_token && res.refresh_token) setTokens(res.access_token, res.refresh_token);
+      if (res.user) updateLocalUser(res.user);
       setPwForm({ current_password: '', new_password: '' });
-      showToast('Password updated.', 'success');
+      showToast(res.message || 'Password updated.', 'success');
     } catch (err: any) { showToast(err.message, 'error'); }
   };
 
   return (
-    <div>
-      <SeoHead title="Profile Settings" noIndex />
-      <div className="page-title-row"><div><h1>Profile &amp; Security</h1><p className="text-muted mb-0">Keep your billing address, contact details, and password up to date.</p></div></div>
+    <div className="animate-in">
+      <SeoHead title="My Profile" noIndex />
+      <div className="page-title-row">
+        <div>
+          <h1>My Profile</h1>
+          <p className="text-muted mb-0">Keep your personal details, avatar, billing address, and password up to date.</p>
+        </div>
+        <div className="flex gap-2 wrap">
+          <Link to="/portal/avatar" className="btn btn-tonal btn-sm">
+            <Icon name="palette" size={16} />
+            Create Avatar
+          </Link>
+          <Link to="/portal/settings" className="btn btn-outlined btn-sm">
+            <Icon name="settings" size={16} />
+            Account Settings
+          </Link>
+        </div>
+      </div>
+
+      <div className="card mb-6 flex items-center justify-between wrap gap-4">
+        <div className="flex items-center gap-4">
+          <UserAvatar config={user?.avatar_config} size={76} name={user?.full_name} />
+          <div>
+            <h2 style={{ fontSize: '1.35rem', marginBottom: 4 }}>{user?.display_name || user?.full_name}</h2>
+            <div className="text-sm text-muted">{user?.email}</div>
+            <div className="flex gap-2 wrap items-center mt-2">
+              <span className={`chip ${user?.email_verified ? 'chip-success' : 'chip-warning'}`}>
+                <Icon name={user?.email_verified ? 'verified' : 'mark_email_unread'} size={14} />
+                {user?.email_verified ? 'Verified' : 'Unverified'}
+              </span>
+              {user?.created_at && <span className="text-xs text-muted">Joined {formatDate(user.created_at)}</span>}
+            </div>
+          </div>
+        </div>
+        <Link to="/portal/avatar" className="btn btn-outlined btn-sm">Customize Avatar</Link>
+      </div>
+
       <div className="grid grid-2" style={{ alignItems: 'start' }}>
         <form onSubmit={saveProfile} className="card">
           <h3>Account Details</h3>
-          <div className="field"><label>Full Name</label><input className="input" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></div>
-          <div className="field"><label>Email (read-only)</label><input className="input" disabled value={user?.email || ''} /></div>
           <div className="form-row">
-            <div className="field"><label>Phone</label><input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-            <div className="field"><label>Company</label><input className="input" value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="p-fname">First Name</label><input id="p-fname" className="input" required value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="p-lname">Last Name</label><input id="p-lname" className="input" value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} /></div>
           </div>
-          <div className="field"><label>Billing Address</label><input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
-          <div className="field"><label>GSTIN (optional)</label><input className="input" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} /></div>
-          <button type="submit" className="btn btn-filled">Save Profile</button>
+          <div className="field"><label htmlFor="p-dname">Display Name</label><input id="p-dname" className="input" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></div>
+          <div className="field"><label htmlFor="p-email">Email (read-only)</label><input id="p-email" className="input" disabled value={user?.email || ''} /></div>
+          <div className="form-row">
+            <div className="field"><label htmlFor="p-phone">Phone</label><input id="p-phone" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+            <div className="field"><label htmlFor="p-comp">Company</label><input id="p-comp" className="input" value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} /></div>
+          </div>
+          <div className="field"><label htmlFor="p-addr">Billing Address</label><input id="p-addr" className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
+          <div className="field"><label htmlFor="p-gstin">GSTIN (optional)</label><input id="p-gstin" className="input" value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} /></div>
+          <button type="submit" className="btn btn-filled" disabled={saving}>{saving ? 'Saving...' : 'Save Profile'}</button>
         </form>
 
         <form onSubmit={changePw} className="card">
-          <h3>Change Password</h3>
-          <div className="field"><label>Current Password</label><input type="password" className="input" required value={pwForm.current_password} onChange={(e) => setPwForm({ ...pwForm, current_password: e.target.value })} /></div>
-          <div className="field"><label>New Password</label><input type="password" className="input" minLength={8} required value={pwForm.new_password} onChange={(e) => setPwForm({ ...pwForm, new_password: e.target.value })} /></div>
-          <button type="submit" className="btn btn-tonal">Update Password</button>
+          <h3>Quick Password Change</h3>
+          <div className="field"><label htmlFor="p-cpw">Current Password</label><PasswordInput id="p-cpw" required value={pwForm.current_password} onChange={(v) => setPwForm({ ...pwForm, current_password: v })} /></div>
+          <div className="field"><label htmlFor="p-npw">New Password</label><PasswordInput id="p-npw" minLength={8} required showStrength value={pwForm.new_password} onChange={(v) => setPwForm({ ...pwForm, new_password: v })} /></div>
+          <div className="flex gap-3 wrap items-center">
+            <button type="submit" className="btn btn-tonal">Update Password</button>
+            <Link to="/portal/settings?tab=security" className="text-sm">Manage sessions &amp; security →</Link>
+          </div>
         </form>
       </div>
     </div>

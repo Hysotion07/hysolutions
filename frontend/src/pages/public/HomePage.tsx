@@ -301,7 +301,7 @@ export function HomePage() {
               <p>{cta.subtitle || 'Tell us about your project goals and receive a structured quotation, milestone plan, and timeline.'}</p>
             </div>
             <div className="flex gap-3 wrap">
-              <Link to={cta.button_href || '/contact'} className="btn btn-lg" style={{ background: '#ffffff', color: '#24338c' }}>
+              <Link to={cta.button_href || '/contact'} className="btn btn-lg" style={{ background: '#ffffff', color: '#101C35' }}>
                 {cta.button_label || 'Request a Quotation'}
               </Link>
               <Link to="/register" className="btn btn-lg" style={{ borderColor: 'rgba(255,255,255,0.55)', color: '#ffffff' }}>

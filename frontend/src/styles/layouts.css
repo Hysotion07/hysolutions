@@ -30,17 +30,39 @@
   letter-spacing: -0.02em;
 }
 .brand-logo-box {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--hy-brand-gradient);
-  color: #ffffff;
+  width: 42px;
+  height: 42px;
+  padding: 4px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid var(--md-outline-variant);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 0.95rem;
   box-shadow: var(--md-elevation-1);
+  flex-shrink: 0;
+}
+.brand-logo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.brand-logo-full-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--md-elevation-1);
+}
+.brand-logo-full {
+  height: 52px;
+  width: auto;
+  display: block;
+  object-fit: contain;
 }
 
 .desktop-nav {

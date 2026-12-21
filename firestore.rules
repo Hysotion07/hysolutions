@@ -141,10 +141,17 @@ rules_version = '2';
 //
 // Collections containing auth secrets, PII, internal workflow, billing,
 // gateway webhooks, counters, or audit data (all client access denied):
-//   - users                 (email, password_hash, phone, address, gstin, role, token_version)
+//   - users                 (email, password_hash, phone, address, gstin, role, token_version,
+//                            first_name, last_name, display_name, avatar_config,
+//                            theme_preference, notification_preferences, email_verified,
+//                            email_verified_at, verification_email_last_sent_at,
+//                            welcome_email_sent, welcome_email_sent_at, welcome_email_id,
+//                            deletion_requested_at)
 //   - roles                 (RBAC definitions and permissions)
-//   - refresh_tokens        (token_hash, user_id, expires_at)
+//   - refresh_tokens        (token_hash, user_id, expires_at, ip_address, user_agent)
 //   - password_reset_tokens (token_hash, expires_at)
+//   - email_verification_tokens (user_id, token_hash, used, expires_at, created_at)
+//   - account_deletion_requests (user_id, user_email, reason, status, created_at, updated_at)
 //   - enquiries             (customer PII: name, email, phone, company_name, internal_notes)
 //   - quotations            (customer PII, pricing, line items, milestones)
 //   - projects              (customer PII, budgets, status, manager_id)
@@ -245,6 +252,14 @@ service cloud.firestore {
     }
 
     match /password_reset_tokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    match /email_verification_tokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    match /account_deletion_requests/{requestId} {
       allow read, write: if false;
     }
 

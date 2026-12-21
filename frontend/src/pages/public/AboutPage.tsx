@@ -89,7 +89,7 @@ export function AboutPage() {
               <h2>Let's build something dependable together.</h2>
               <p>Reach out to discuss your roadmap, technical architecture, or platform upgrade.</p>
             </div>
-            <Link to="/contact" className="btn btn-lg" style={{ background: '#fff', color: '#24338c' }}>Contact Our Team</Link>
+            <Link to="/contact" className="btn btn-lg" style={{ background: '#fff', color: '#101C35' }}>Contact Our Team</Link>
           </div>
         </div>
       </section>

@@ -5,10 +5,54 @@ export interface PaginationMeta {
   total_pages: number;
 }
 
+export interface AvatarConfig {
+  preset:
+    | 'classic_navy'
+    | 'studio_creator'
+    | 'tech_builder'
+    | 'creative_spark'
+    | 'minimal_pro'
+    | 'warm_mentor'
+    | 'bold_designer'
+    | 'calm_strategist';
+  style: '2d' | '3d';
+  skin_tone: 'fair' | 'light' | 'medium' | 'tan' | 'brown' | 'deep';
+  hair_style: 'short' | 'fade' | 'side_part' | 'wavy' | 'curly' | 'long' | 'bun' | 'bob' | 'ponytail' | 'none';
+  hair_color: 'black' | 'espresso' | 'chestnut' | 'auburn' | 'blonde' | 'silver' | 'navy' | 'violet';
+  expression: 'smile' | 'grin' | 'calm' | 'wink' | 'confident' | 'curious';
+  clothing_style: 'blazer' | 'hoodie' | 'collar_shirt' | 'sweater' | 'tshirt' | 'kurta';
+  clothing_color: 'navy' | 'royal' | 'slate' | 'emerald' | 'burgundy' | 'white' | 'amber' | 'indigo';
+  accessory: 'none' | 'glasses' | 'round_glasses' | 'sunglasses' | 'headphones' | 'earrings' | 'cap';
+  background:
+    | 'navy_glow'
+    | 'royal_mist'
+    | 'ice_blue'
+    | 'slate_soft'
+    | 'emerald_breeze'
+    | 'sunset_warm'
+    | 'lavender_pop'
+    | 'charcoal_pro'
+    | 'solid_navy'
+    | 'solid_royal'
+    | 'solid_ice'
+    | 'solid_white';
+}
+
+export interface NotificationPreferences {
+  account_alerts: boolean;
+  product_updates: boolean;
+  promotional_emails: boolean;
+  newsletter: boolean;
+}
+
 export interface User {
   id: string;
   full_name: string;
+  first_name?: string;
+  last_name?: string;
+  display_name?: string;
   email: string;
+  email_verified?: boolean;
   role: string;
   is_staff: boolean;
   is_active: boolean;
@@ -17,8 +61,30 @@ export interface User {
   company_name?: string;
   address?: string;
   gstin?: string;
+  avatar_config?: AvatarConfig;
+  theme_preference?: 'light' | 'dark' | 'system';
+  notification_preferences?: NotificationPreferences;
+  deletion_requested_at?: string | null;
   created_at?: string;
+  updated_at?: string;
   last_login_at?: string;
+}
+
+export interface UserSession {
+  id: string;
+  ip_address: string;
+  user_agent: string;
+  created_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
+export interface AccountActivityItem {
+  id: string;
+  action: string;
+  summary: string;
+  ip_address: string;
+  created_at: string;
 }
 
 export interface RoleDefinition {

@@ -1,26 +1,26 @@
 /* ==========================================================================
-   HY Solution 2.0 — Google Material 3 Design System Tokens
-   Indigo Primary · Violet Secondary · Blue Tertiary · Roboto Typography
+   HY Solutions — Premium Navy Blue Design System Tokens
+   Primary: #101C35 · Secondary: #173B72 · Accent: #2864B4 · Bg: #FFFFFF / #F1F4F9
    ========================================================================== */
 
 :root {
   color-scheme: light;
 
   /* Core Brand Tonal Roles (Light) */
-  --md-primary: #3949ab;
+  --md-primary: #101c35;
   --md-on-primary: #ffffff;
-  --md-primary-container: #e0e4ff;
-  --md-on-primary-container: #00115c;
+  --md-primary-container: #e4ecf8;
+  --md-on-primary-container: #101c35;
 
-  --md-secondary: #6d28d9;
+  --md-secondary: #173b72;
   --md-on-secondary: #ffffff;
-  --md-secondary-container: #ede9fe;
-  --md-on-secondary-container: #2e1065;
+  --md-secondary-container: #e6eefb;
+  --md-on-secondary-container: #102a56;
 
-  --md-tertiary: #1d4ed8;
+  --md-tertiary: #2864b4;
   --md-on-tertiary: #ffffff;
-  --md-tertiary-container: #dbeafe;
-  --md-on-tertiary-container: #0c2a6b;
+  --md-tertiary-container: #dde9fa;
+  --md-on-tertiary-container: #0f3060;
 
   /* Semantic Status Roles */
   --md-success: #15803d;
@@ -37,34 +37,34 @@
   --md-on-error-container: #410002;
 
   /* Surface Elevation Hierarchy (Light) */
-  --md-background: #f6f7fd;
-  --md-on-background: #171923;
+  --md-background: #ffffff;
+  --md-on-background: #101c35;
   --md-surface: #ffffff;
-  --md-surface-dim: #e9ecf8;
+  --md-surface-dim: #e5ebf4;
   --md-surface-container-lowest: #ffffff;
-  --md-surface-container-low: #f2f4fc;
-  --md-surface-container: #ebeff9;
-  --md-surface-container-high: #e3e7f4;
-  --md-surface-container-highest: #dae0f0;
-  --md-on-surface: #171923;
-  --md-on-surface-variant: #464a60;
-  --md-outline: #747892;
-  --md-outline-variant: #c8cde2;
+  --md-surface-container-low: #f1f4f9;
+  --md-surface-container: #e8eef6;
+  --md-surface-container-high: #dde5f1;
+  --md-surface-container-highest: #d2dce9;
+  --md-on-surface: #101c35;
+  --md-on-surface-variant: #4c5a70;
+  --md-outline: #74839b;
+  --md-outline-variant: #d4dce8;
 
-  /* Gradients & Ambient Effects */
-  --hy-brand-gradient: linear-gradient(135deg, #3949ab 0%, #6d28d9 55%, #2563eb 100%);
-  --hy-soft-glow: radial-gradient(circle at 20% 20%, rgba(109, 40, 217, 0.14), transparent 55%),
-    radial-gradient(circle at 80% 10%, rgba(37, 99, 235, 0.14), transparent 50%),
-    radial-gradient(circle at 50% 90%, rgba(57, 73, 171, 0.08), transparent 60%);
-  --hy-glass-bg: rgba(255, 255, 255, 0.86);
+  /* Refined Brand Accents & Ambient Glow */
+  --hy-brand-gradient: linear-gradient(135deg, #101c35 0%, #173b72 60%, #2864b4 100%);
+  --hy-soft-glow: radial-gradient(circle at 18% 18%, rgba(40, 100, 180, 0.09), transparent 52%),
+    radial-gradient(circle at 84% 12%, rgba(23, 59, 114, 0.08), transparent 48%),
+    radial-gradient(circle at 50% 95%, rgba(16, 28, 53, 0.04), transparent 60%);
+  --hy-glass-bg: rgba(255, 255, 255, 0.92);
 
   /* Elevation Shadows */
-  --md-elevation-1: 0 1px 3px rgba(23, 25, 35, 0.07), 0 1px 2px rgba(23, 25, 35, 0.05);
-  --md-elevation-2: 0 6px 20px rgba(34, 42, 92, 0.09), 0 2px 6px rgba(23, 25, 35, 0.05);
-  --md-elevation-3: 0 16px 40px rgba(34, 42, 92, 0.14), 0 4px 12px rgba(23, 25, 35, 0.07);
+  --md-elevation-1: 0 1px 3px rgba(16, 28, 53, 0.06), 0 1px 2px rgba(16, 28, 53, 0.04);
+  --md-elevation-2: 0 8px 24px rgba(16, 28, 53, 0.08), 0 2px 6px rgba(16, 28, 53, 0.04);
+  --md-elevation-3: 0 18px 42px rgba(16, 28, 53, 0.13), 0 4px 12px rgba(16, 28, 53, 0.06);
 
   /* Typography */
-  --md-font-family: 'Roboto', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --md-font-family: 'Inter', 'Roboto', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --md-display-size: clamp(2.25rem, 4.4vw, 3.6rem);
   --md-headline-size: clamp(1.65rem, 2.7vw, 2.25rem);
   --md-title-lg: 1.375rem;
@@ -89,17 +89,17 @@
   --space-20: 80px;
 
   --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 24px;
-  --radius-xl: 32px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
 
   /* Motion */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 150ms;
-  --dur-med: 240ms;
-  --dur-slow: 360ms;
+  --dur-med: 220ms;
+  --dur-slow: 320ms;
 
   /* Layout */
   --container-max: 1240px;
@@ -110,20 +110,20 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --md-primary: #b8c4ff;
-  --md-on-primary: #0f1f6f;
-  --md-primary-container: #24338c;
-  --md-on-primary-container: #e0e4ff;
+  --md-primary: #a9c8f5;
+  --md-on-primary: #0b1529;
+  --md-primary-container: #1b3158;
+  --md-on-primary-container: #e3eeff;
 
-  --md-secondary: #d0b8ff;
-  --md-on-secondary: #381278;
-  --md-secondary-container: #4e2299;
-  --md-on-secondary-container: #efe9ff;
+  --md-secondary: #8db7f0;
+  --md-on-secondary: #0b1b36;
+  --md-secondary-container: #173b72;
+  --md-on-secondary-container: #dbe9ff;
 
-  --md-tertiary: #a9c7ff;
-  --md-on-tertiary: #0b2c70;
-  --md-tertiary-container: #1b3f8d;
-  --md-on-tertiary-container: #dce8ff;
+  --md-tertiary: #6ca6ef;
+  --md-on-tertiary: #081e3f;
+  --md-tertiary-container: #1a4278;
+  --md-on-tertiary-container: #d8e9ff;
 
   --md-success: #86efac;
   --md-success-container: #14532d;
@@ -138,25 +138,25 @@
   --md-error-container: #93000a;
   --md-on-error-container: #ffdad6;
 
-  --md-background: #0d1018;
-  --md-on-background: #e5e8f4;
-  --md-surface: #141824;
-  --md-surface-dim: #10131e;
-  --md-surface-container-lowest: #0a0d14;
-  --md-surface-container-low: #141824;
-  --md-surface-container: #191e2d;
-  --md-surface-container-high: #21273a;
-  --md-surface-container-highest: #2a3148;
-  --md-on-surface: #e5e8f4;
-  --md-on-surface-variant: #b3b9d0;
-  --md-outline: #8288a3;
-  --md-outline-variant: #343b54;
+  --md-background: #0a1220;
+  --md-on-background: #e9eff8;
+  --md-surface: #101c35;
+  --md-surface-dim: #0d1629;
+  --md-surface-container-lowest: #0e172a;
+  --md-surface-container-low: #132038;
+  --md-surface-container: #182742;
+  --md-surface-container-high: #1f3152;
+  --md-surface-container-highest: #273c61;
+  --md-on-surface: #e9eff8;
+  --md-on-surface-variant: #adbbd2;
+  --md-outline: #7487a4;
+  --md-outline-variant: #2a3e60;
 
-  --hy-brand-gradient: linear-gradient(135deg, #6378f5 0%, #8b5cf6 55%, #3b82f6 100%);
-  --hy-soft-glow: radial-gradient(circle at 20% 20%, rgba(139, 92, 246, 0.2), transparent 55%),
-    radial-gradient(circle at 80% 10%, rgba(59, 130, 246, 0.18), transparent 50%),
-    radial-gradient(circle at 50% 90%, rgba(99, 120, 245, 0.12), transparent 60%);
-  --hy-glass-bg: rgba(17, 21, 33, 0.86);
+  --hy-brand-gradient: linear-gradient(135deg, #173b72 0%, #2864b4 100%);
+  --hy-soft-glow: radial-gradient(circle at 20% 20%, rgba(40, 100, 180, 0.16), transparent 52%),
+    radial-gradient(circle at 80% 10%, rgba(23, 59, 114, 0.18), transparent 48%),
+    radial-gradient(circle at 50% 90%, rgba(16, 28, 53, 0.12), transparent 60%);
+  --hy-glass-bg: rgba(10, 18, 32, 0.9);
 
   --md-elevation-1: 0 1px 4px rgba(0, 0, 0, 0.35);
   --md-elevation-2: 0 8px 24px rgba(0, 0, 0, 0.42);

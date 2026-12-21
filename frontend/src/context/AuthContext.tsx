@@ -18,6 +18,7 @@ interface AuthContextValue {
   register: (input: RegisterInput) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  updateLocalUser: (next: User) => void;
   can: (permission: string) => boolean;
 }
 
@@ -85,13 +86,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateLocalUser = useCallback((next: User) => {
+    setUser(next);
+  }, []);
+
   const can = useCallback((permission: string) => {
     if (!user) return false;
     return hasPermission(user.permissions, permission);
   }, [user]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, can }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, updateLocalUser, can }}>
       {children}
     </AuthContext.Provider>
   );

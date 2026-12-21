@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 
 from app.core.config import get_settings
 from app.core.deps import AuthenticatedUser, get_current_user, get_request_meta
@@ -22,17 +22,28 @@ from app.core.security import (
 from app.db.mongo import get_db
 from app.db.utils import parse_object_id, serialize_doc
 from app.schemas.common import (
+    AccountDeletionRequest,
+    AvatarConfig,
     ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
     LogoutRequest,
+    NotificationPreferences,
     ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    VerifyEmailRequest,
 )
 from app.services.audit import write_audit_log
-from app.services.notifications import create_notification, send_email
+from app.services.notifications import (
+    create_notification,
+    send_email_verification_email,
+    send_password_changed_email,
+    send_password_reset_email,
+    send_security_alert_email,
+    send_welcome_email,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
@@ -43,7 +54,71 @@ auth_limiter = rate_limit_dependency(
 )
 
 
-async def _issue_token_pair(db, user_doc: dict) -> dict[str, object]:
+def _split_name(full_name: str) -> tuple[str, str]:
+    cleaned = (full_name or "").strip()
+    if not cleaned:
+        return "", ""
+    parts = cleaned.split(None, 1)
+    return parts[0], (parts[1] if len(parts) > 1 else "")
+
+
+def _enrich_user_out(user_doc: dict, *, is_staff: bool, permissions: list[str]) -> dict[str, object]:
+    user_out = serialize_doc(user_doc) or {}
+    full_name = str(user_out.get("full_name", "")).strip()
+    derived_first, derived_last = _split_name(full_name)
+    user_out["first_name"] = str(user_out.get("first_name") or derived_first)
+    user_out["last_name"] = str(user_out.get("last_name") or derived_last)
+    user_out["display_name"] = str(user_out.get("display_name") or full_name)
+    user_out["email_verified"] = bool(user_out.get("email_verified", False))
+    user_out["theme_preference"] = user_out.get("theme_preference") or "system"
+    default_prefs = NotificationPreferences().model_dump()
+    existing_prefs = user_out.get("notification_preferences")
+    if isinstance(existing_prefs, dict):
+        user_out["notification_preferences"] = {**default_prefs, **existing_prefs}
+    else:
+        user_out["notification_preferences"] = default_prefs
+    default_avatar = AvatarConfig().model_dump()
+    existing_avatar = user_out.get("avatar_config")
+    if isinstance(existing_avatar, dict):
+        user_out["avatar_config"] = {**default_avatar, **existing_avatar}
+    else:
+        user_out["avatar_config"] = default_avatar
+    user_out["is_staff"] = is_staff
+    user_out["permissions"] = permissions
+    return user_out
+
+
+def _site_base_from_request(request: Request) -> str:
+    settings = get_settings()
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    return origin if origin in settings.cors_origin_list else settings.public_site_url
+
+
+async def _issue_email_verification_token(db, user_id: str) -> str:
+    settings = get_settings()
+    await db.email_verification_tokens.update_many(
+        {"user_id": user_id, "used": False},
+        {"$set": {"used": True}},
+    )
+    raw_token = generate_opaque_token(32)
+    await db.email_verification_tokens.insert_one(
+        {
+            "user_id": user_id,
+            "token_hash": hash_token(raw_token),
+            "used": False,
+            "expires_at": utc_now() + timedelta(hours=settings.email_verification_expire_hours),
+            "created_at": utc_now(),
+        }
+    )
+    return raw_token
+
+
+async def _issue_token_pair(
+    db,
+    user_doc: dict,
+    *,
+    request_meta: dict[str, str] | None = None,
+) -> dict[str, object]:
     user_id = str(user_doc["_id"])
     role_slug = str(user_doc.get("role", "customer"))
     token_version = int(user_doc.get("token_version", 0))
@@ -58,6 +133,7 @@ async def _issue_token_pair(db, user_doc: dict) -> dict[str, object]:
         extra={"is_staff": is_staff},
     )
     refresh_token, jti, refresh_exp = create_refresh_token(subject=user_id, token_version=token_version)
+    meta = request_meta or {}
     await db.refresh_tokens.insert_one(
         {
             "user_id": user_id,
@@ -65,13 +141,13 @@ async def _issue_token_pair(db, user_doc: dict) -> dict[str, object]:
             "token_hash": hash_token(refresh_token),
             "expires_at": refresh_exp,
             "revoked": False,
+            "ip_address": str(meta.get("ip_address", ""))[:64],
+            "user_agent": str(meta.get("user_agent", ""))[:200],
             "created_at": utc_now(),
         }
     )
 
-    user_out = serialize_doc(user_doc) or {}
-    user_out["is_staff"] = is_staff
-    user_out["permissions"] = permissions
+    user_out = _enrich_user_out(user_doc, is_staff=is_staff, permissions=permissions)
     return {
         "access_token": access_token,
         "refresh_token": refresh_token,
@@ -82,7 +158,11 @@ async def _issue_token_pair(db, user_doc: dict) -> dict[str, object]:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, dependencies=[Depends(auth_limiter)])
-async def register_customer(payload: RegisterRequest, request: Request) -> dict[str, object]:
+async def register_customer(
+    payload: RegisterRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, object]:
     db = get_db()
     email = payload.email.lower().strip()
     existing = await db.users.find_one({"email": email})
@@ -93,8 +173,13 @@ async def register_customer(payload: RegisterRequest, request: Request) -> dict[
         )
 
     now = utc_now()
+    full_name = payload.full_name.strip()
+    first_name, last_name = _split_name(full_name)
     user_doc = {
-        "full_name": payload.full_name.strip(),
+        "full_name": full_name,
+        "first_name": first_name,
+        "last_name": last_name,
+        "display_name": full_name,
         "email": email,
         "password_hash": hash_password(payload.password),
         "role": "customer",
@@ -102,6 +187,9 @@ async def register_customer(payload: RegisterRequest, request: Request) -> dict[
         "company_name": payload.company_name.strip(),
         "address": "",
         "gstin": "",
+        "avatar_config": AvatarConfig().model_dump(),
+        "theme_preference": "system",
+        "notification_preferences": NotificationPreferences().model_dump(),
         "is_active": True,
         "email_verified": False,
         "token_version": 0,
@@ -111,14 +199,15 @@ async def register_customer(payload: RegisterRequest, request: Request) -> dict[
     }
     res = await db.users.insert_one(user_doc)
     user_doc["_id"] = res.inserted_id
+    user_id = str(res.inserted_id)
 
     meta = get_request_meta(request)
     await write_audit_log(
         db,
         action="auth.register",
         resource_type="user",
-        resource_id=str(res.inserted_id),
-        actor_id=str(res.inserted_id),
+        resource_id=user_id,
+        actor_id=user_id,
         actor_email=email,
         actor_role="customer",
         summary=f"Customer account registered: {email}",
@@ -126,15 +215,30 @@ async def register_customer(payload: RegisterRequest, request: Request) -> dict[
     )
     await create_notification(
         db,
-        user_id=str(res.inserted_id),
-        title="Welcome to HY Solution 2.0",
+        user_id=user_id,
+        title="Welcome to HY Solutions",
         message="Your customer portal account is ready. Submit project requirements, review quotations, and track progress anytime.",
         category="welcome",
         link="/portal",
-        email_to=email,
-        send_email_alert=True,
     )
-    return await _issue_token_pair(db, user_doc)
+    settings = get_settings()
+    verify_token = await _issue_email_verification_token(db, user_id)
+    verify_url = f"{_site_base_from_request(request)}/verify-email?token={verify_token}"
+    background_tasks.add_task(
+        send_welcome_email,
+        db,
+        user_id=user_id,
+        full_name=full_name,
+        email=email,
+    )
+    background_tasks.add_task(
+        send_email_verification_email,
+        to_email=email,
+        full_name=full_name,
+        verify_url=verify_url,
+        expire_hours=settings.email_verification_expire_hours,
+    )
+    return await _issue_token_pair(db, user_doc, request_meta=meta)
 
 
 @router.post("/login", dependencies=[Depends(auth_limiter)])
@@ -169,11 +273,11 @@ async def login(payload: LoginRequest, request: Request) -> dict[str, object]:
         summary=f"User signed in: {email}",
         **meta,
     )
-    return await _issue_token_pair(db, user_doc)
+    return await _issue_token_pair(db, user_doc, request_meta=meta)
 
 
 @router.post("/refresh", dependencies=[Depends(auth_limiter)])
-async def refresh_tokens(payload: RefreshRequest) -> dict[str, object]:
+async def refresh_tokens(payload: RefreshRequest, request: Request) -> dict[str, object]:
     db = get_db()
     try:
         claims = decode_token(payload.refresh_token, expected_type="refresh")
@@ -199,7 +303,7 @@ async def refresh_tokens(payload: RefreshRequest) -> dict[str, object]:
 
     # Rotate refresh token
     await db.refresh_tokens.update_one({"_id": stored["_id"]}, {"$set": {"revoked": True}})
-    return await _issue_token_pair(db, user_doc)
+    return await _issue_token_pair(db, user_doc, request_meta=get_request_meta(request))
 
 
 @router.post("/logout")
@@ -220,47 +324,368 @@ async def logout(payload: LogoutRequest, user: AuthenticatedUser = Depends(get_c
 
 @router.get("/me")
 async def get_me(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
-    data = serialize_doc(user.raw) or {}
-    data["is_staff"] = user.is_staff
-    data["permissions"] = user.permissions
-    return data
+    return _enrich_user_out(user.raw, is_staff=user.is_staff, permissions=user.permissions)
 
 
 @router.patch("/me")
 async def update_me(
     payload: ProfileUpdateRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     db = get_db()
-    updates = {k: v.strip() if isinstance(v, str) else v for k, v in payload.model_dump(exclude_none=True).items()}
+    raw_updates = payload.model_dump(exclude_none=True)
+    updates: dict[str, object] = {}
+    for k, v in raw_updates.items():
+        updates[k] = v.strip() if isinstance(v, str) else v
+
     if not updates:
-        data = serialize_doc(user.raw) or {}
-        data["is_staff"] = user.is_staff
-        data["permissions"] = user.permissions
-        return data
+        return _enrich_user_out(user.raw, is_staff=user.is_staff, permissions=user.permissions)
+
+    # Keep first_name, last_name, full_name, and display_name consistent
+    cur_first, cur_last = _split_name(str(user.raw.get("full_name", "")))
+    if "first_name" in updates or "last_name" in updates:
+        fn = str(updates.get("first_name", user.raw.get("first_name") or cur_first)).strip()
+        ln = str(updates.get("last_name", user.raw.get("last_name") or cur_last)).strip()
+        updates["first_name"] = fn
+        updates["last_name"] = ln
+        updates["full_name"] = f"{fn} {ln}".strip() or str(user.raw.get("full_name", ""))
+        if "display_name" not in updates and not user.raw.get("display_name"):
+            updates["display_name"] = updates["full_name"]
+    elif "full_name" in updates:
+        fn, ln = _split_name(str(updates["full_name"]))
+        updates["first_name"] = fn
+        updates["last_name"] = ln
+
+    if "display_name" in updates and not str(updates["display_name"]).strip():
+        updates["display_name"] = str(updates.get("full_name") or user.raw.get("full_name") or "")
 
     updates["updated_at"] = utc_now()
-    await db.users.update_one({"_id": parse_object_id(user.id, "user")}, {"$set": updates})
-    updated = await db.users.find_one({"_id": parse_object_id(user.id, "user")})
-    out = serialize_doc(updated) or {}
-    out["is_staff"] = user.is_staff
-    out["permissions"] = user.permissions
-    return out
+    user_oid = parse_object_id(user.id, "user")
+    await db.users.update_one({"_id": user_oid}, {"$set": updates})
+    updated = await db.users.find_one({"_id": user_oid})
+
+    # Log concise audit record without dumping entire payloads
+    changed_fields = sorted(k for k in updates.keys() if k != "updated_at")
+    if changed_fields:
+        await write_audit_log(
+            db,
+            action="auth.profile_updated",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            actor_email=user.email,
+            actor_role=user.role,
+            summary=f"Updated account fields: {', '.join(changed_fields)}",
+            **get_request_meta(request),
+        )
+    return _enrich_user_out(updated or user.raw, is_staff=user.is_staff, permissions=user.permissions)
 
 
-@router.post("/change-password")
-async def change_password(
-    payload: ChangePasswordRequest,
+@router.post("/send-verification", dependencies=[Depends(auth_limiter)])
+async def resend_verification_email(
     request: Request,
+    background_tasks: BackgroundTasks,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    db = get_db()
+    settings = get_settings()
+    if user.raw.get("email_verified", False):
+        return {"message": "Your email address is already verified.", "already_verified": True}
+
+    last_sent = user.raw.get("verification_email_last_sent_at")
+    now = utc_now()
+    if last_sent:
+        last_sent_aware = last_sent.replace(tzinfo=last_sent.tzinfo or now.tzinfo)
+        elapsed = (now - last_sent_aware).total_seconds()
+        if elapsed < settings.email_verification_cooldown_seconds:
+            wait = max(1, int(settings.email_verification_cooldown_seconds - elapsed))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Please wait {wait} seconds before requesting another verification email.",
+            )
+
+    raw_token = await _issue_email_verification_token(db, user.id)
+    verify_url = f"{_site_base_from_request(request)}/verify-email?token={raw_token}"
+    await db.users.update_one(
+        {"_id": parse_object_id(user.id, "user")},
+        {"$set": {"verification_email_last_sent_at": now}},
+    )
+    background_tasks.add_task(
+        send_email_verification_email,
+        to_email=user.email,
+        full_name=str(user.raw.get("full_name", "")),
+        verify_url=verify_url,
+        expire_hours=settings.email_verification_expire_hours,
+    )
+    await write_audit_log(
+        db,
+        action="auth.verification_email_sent",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        summary="Email verification link sent.",
+        **get_request_meta(request),
+    )
+    return {"message": "Verification email sent. Please check your inbox and spam folder.", "already_verified": False}
+
+
+@router.post("/verify-email", dependencies=[Depends(auth_limiter)])
+async def verify_email(payload: VerifyEmailRequest, request: Request) -> dict[str, str]:
+    db = get_db()
+    token_hash = hash_token(payload.token)
+    record = await db.email_verification_tokens.find_one({"token_hash": token_hash, "used": False})
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or already-used verification link.",
+        )
+    expires_at = record.get("expires_at")
+    now = utc_now()
+    if expires_at and expires_at.replace(tzinfo=expires_at.tzinfo or now.tzinfo) < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification link has expired. Please request a new one.",
+        )
+
+    user_oid = parse_object_id(str(record["user_id"]), "user")
+    user_doc = await db.users.find_one({"_id": user_oid})
+    if not user_doc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account not found.")
+
+    await db.users.update_one(
+        {"_id": user_oid},
+        {"$set": {"email_verified": True, "email_verified_at": now, "updated_at": now}},
+    )
+    await db.email_verification_tokens.update_one({"_id": record["_id"]}, {"$set": {"used": True}})
+    await write_audit_log(
+        db,
+        action="auth.email_verified",
+        resource_type="user",
+        resource_id=str(user_oid),
+        actor_id=str(user_oid),
+        actor_email=str(user_doc.get("email", "")),
+        actor_role=str(user_doc.get("role", "customer")),
+        summary="Email address verified via secure link.",
+        **get_request_meta(request),
+    )
+    return {"message": "Your email address has been verified successfully."}
+
+
+@router.get("/sessions")
+async def list_sessions(
+    refresh_token: str = "",
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    db = get_db()
+    now = utc_now()
+    current_hash = hash_token(refresh_token) if refresh_token else ""
+    docs = await db.refresh_tokens.find({"user_id": user.id, "revoked": False}).to_list(length=50)
+    sessions = []
+    for d in docs:
+        exp = d.get("expires_at")
+        if exp and exp.replace(tzinfo=exp.tzinfo or now.tzinfo) < now:
+            continue
+        item = {
+            "id": str(d["_id"]),
+            "ip_address": str(d.get("ip_address", "")),
+            "user_agent": str(d.get("user_agent", "")),
+            "created_at": d.get("created_at").isoformat() if hasattr(d.get("created_at"), "isoformat") else d.get("created_at"),
+            "expires_at": exp.isoformat() if hasattr(exp, "isoformat") else exp,
+            "is_current": bool(current_hash and d.get("token_hash") == current_hash),
+        }
+        sessions.append(item)
+    sessions.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    return {"items": sessions}
+
+
+@router.delete("/sessions/{session_id}")
+async def revoke_session(
+    session_id: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
+    db = get_db()
+    session_oid = parse_object_id(session_id, "session")
+    existing = await db.refresh_tokens.find_one({"_id": session_oid})
+    if not existing or str(existing.get("user_id")) != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+    await db.refresh_tokens.update_one({"_id": session_oid}, {"$set": {"revoked": True}})
+    await write_audit_log(
+        db,
+        action="auth.session_revoked",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        summary="Signed out an active session.",
+        **get_request_meta(request),
+    )
+    return {"message": "Session revoked."}
+
+
+@router.post("/sessions/revoke-all")
+async def revoke_all_sessions(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
+    db = get_db()
+    new_tv = user.token_version + 1
+    await db.users.update_one(
+        {"_id": parse_object_id(user.id, "user")},
+        {"$set": {"token_version": new_tv, "updated_at": utc_now()}},
+    )
+    await db.refresh_tokens.update_many({"user_id": user.id, "revoked": False}, {"$set": {"revoked": True}})
+    await write_audit_log(
+        db,
+        action="auth.sessions_revoked_all",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        summary="Signed out all active devices.",
+        **get_request_meta(request),
+    )
+    background_tasks.add_task(
+        send_security_alert_email,
+        to_email=user.email,
+        full_name=str(user.raw.get("full_name", "")),
+        subject="Security Alert: All Devices Signed Out",
+        heading="All Active Sessions Revoked",
+        message="You signed out of all active devices on your HY Solutions account. You will need to sign in again to continue.",
+        callout=f"Action recorded at: {utc_now().strftime('%d %b %Y, %H:%M UTC')}",
+        cta_url="/login",
+        cta_label="SIGN IN",
+    )
+    return {"message": "All active sessions have been signed out."}
+
+
+@router.get("/activity")
+async def get_my_activity(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
+    db = get_db()
+    docs = (
+        await db.audit_logs.find({"actor_id": user.id})
+        .sort("created_at", -1)
+        .limit(15)
+        .to_list(length=15)
+    )
+    items = [
+        {
+            "id": str(d.get("_id", "")),
+            "action": str(d.get("action", "")),
+            "summary": str(d.get("summary", "")),
+            "ip_address": str(d.get("ip_address", "")),
+            "created_at": d.get("created_at").isoformat() if hasattr(d.get("created_at"), "isoformat") else d.get("created_at"),
+        }
+        for d in docs
+    ]
+    return {"items": items}
+
+
+@router.post("/account-deletion-request", dependencies=[Depends(auth_limiter)])
+async def request_account_deletion(
+    payload: AccountDeletionRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, str]:
     db = get_db()
     if not verify_password(payload.current_password, str(user.raw.get("password_hash", ""))):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
 
-    new_tv = user.token_version + 1
+    existing = await db.account_deletion_requests.find_one({"user_id": user.id, "status": "pending"})
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account deletion request is already pending for your account.",
+        )
+
+    now = utc_now()
+    await db.account_deletion_requests.insert_one(
+        {
+            "user_id": user.id,
+            "user_email": user.email,
+            "reason": payload.reason.strip(),
+            "status": "pending",
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
     await db.users.update_one(
         {"_id": parse_object_id(user.id, "user")},
+        {"$set": {"deletion_requested_at": now, "updated_at": now}},
+    )
+    await write_audit_log(
+        db,
+        action="auth.deletion_requested",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        summary="Submitted account deletion request.",
+        **get_request_meta(request),
+    )
+    background_tasks.add_task(
+        send_security_alert_email,
+        to_email=user.email,
+        full_name=str(user.raw.get("full_name", "")),
+        subject="Account Deletion Request Received — HY Solutions",
+        heading="Account Deletion Request Received",
+        message="We received a request to delete your HY Solutions account. Our team will review active projects and statutory billing obligations before processing your request.",
+        callout="You can cancel this request anytime from Account Settings -> Privacy before it is processed.",
+    )
+    return {"message": "Account deletion request submitted. Our team will follow up via email."}
+
+
+@router.delete("/account-deletion-request")
+async def cancel_account_deletion(
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
+    db = get_db()
+    await db.account_deletion_requests.update_many(
+        {"user_id": user.id, "status": "pending"},
+        {"$set": {"status": "cancelled", "updated_at": utc_now()}},
+    )
+    await db.users.update_one(
+        {"_id": parse_object_id(user.id, "user")},
+        {"$set": {"deletion_requested_at": None, "updated_at": utc_now()}},
+    )
+    await write_audit_log(
+        db,
+        action="auth.deletion_cancelled",
+        resource_type="user",
+        resource_id=user.id,
+        actor_id=user.id,
+        actor_email=user.email,
+        actor_role=user.role,
+        summary="Cancelled pending account deletion request.",
+        **get_request_meta(request),
+    )
+    return {"message": "Account deletion request cancelled."}
+
+
+@router.post("/change-password")
+async def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    db = get_db()
+    if not verify_password(payload.current_password, str(user.raw.get("password_hash", ""))):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+
+    new_tv = user.token_version + 1
+    user_oid = parse_object_id(user.id, "user")
+    await db.users.update_one(
+        {"_id": user_oid},
         {
             "$set": {
                 "password_hash": hash_password(payload.new_password),
@@ -282,7 +707,18 @@ async def change_password(
         summary="User changed their password.",
         **meta,
     )
-    return {"message": "Password updated successfully. Please sign in again on other devices."}
+    background_tasks.add_task(
+        send_password_changed_email,
+        to_email=user.email,
+        full_name=str(user.raw.get("full_name", "")),
+        cta_url="/login",
+    )
+    updated_user = await db.users.find_one({"_id": user_oid}) or user.raw
+    pair = await _issue_token_pair(db, updated_user, request_meta=meta)
+    return {
+        "message": "Password updated successfully. Other active devices have been signed out.",
+        **pair,
+    }
 
 
 @router.post("/forgot-password", dependencies=[Depends(auth_limiter)])
@@ -309,15 +745,12 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request) -> d
                 "created_at": utc_now(),
             }
         )
-        origin = (request.headers.get("origin") or "").rstrip("/")
-        site_base = origin if origin in settings.cors_origin_list else settings.public_site_url
-        reset_url = f"{site_base}/reset-password?token={raw_token}"
-        await send_email(
+        reset_url = f"{_site_base_from_request(request)}/reset-password?token={raw_token}"
+        await send_password_reset_email(
             to_email=email,
-            subject="Reset your HY Solution password",
-            body_text=f"We received a request to reset your password. Use the button below to choose a new password. This link expires in {settings.password_reset_expire_minutes} minutes.",
-            action_url=reset_url,
-            action_label="Reset Password",
+            full_name=str(user_doc.get("full_name", "")),
+            reset_url=reset_url,
+            expire_minutes=settings.password_reset_expire_minutes,
         )
         await write_audit_log(
             db,
@@ -334,7 +767,11 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request) -> d
 
 
 @router.post("/reset-password", dependencies=[Depends(auth_limiter)])
-async def reset_password(payload: ResetPasswordRequest, request: Request) -> dict[str, str]:
+async def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
     db = get_db()
     token_hash = hash_token(payload.token)
     record = await db.password_reset_tokens.find_one({"token_hash": token_hash, "used": False})
@@ -372,11 +809,10 @@ async def reset_password(payload: ResetPasswordRequest, request: Request) -> dic
         summary="Password reset completed using verified token.",
         **get_request_meta(request),
     )
-    await send_email(
+    background_tasks.add_task(
+        send_password_changed_email,
         to_email=str(user_doc.get("email", "")),
-        subject="Your HY Solution password was changed",
-        body_text="Your account password was recently reset. If this was not you, contact support@hysolutions.co.in immediately.",
-        action_url="/login",
-        action_label="Sign In",
+        full_name=str(user_doc.get("full_name", "")),
+        cta_url="/login",
     )
     return {"message": "Password has been reset successfully. You may now sign in."}

@@ -5,7 +5,7 @@ import { DashboardLayout, type NavGroup } from './components/layout/DashboardLay
 import { PublicLayout } from './components/layout/PublicLayout';
 import { NotificationsView } from './components/shared/NotificationsView';
 import { ProtectedRoute } from './components/ui/States';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/auth/AuthPages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/auth/AuthPages';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import {
   AdminBlogsPage,
@@ -36,6 +36,7 @@ import {
   PortalQuotationsPage,
   PortalSupportPage,
 } from './pages/portal/PortalFinanceSupportPages';
+import { PortalAvatarPage, PortalSettingsPage } from './pages/portal/AccountPages';
 import {
   PortalDashboardPage,
   PortalDocumentsPage,
@@ -124,7 +125,9 @@ const PORTAL_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/portal/support', label: 'Support Tickets', icon: 'support_agent' },
       { to: '/portal/notifications', label: 'Notifications', icon: 'notifications' },
-      { to: '/portal/profile', label: 'Profile & Security', icon: 'manage_accounts' },
+      { to: '/portal/profile', label: 'My Profile', icon: 'person' },
+      { to: '/portal/avatar', label: 'Create Avatar', icon: 'face' },
+      { to: '/portal/settings', label: 'Account Settings', icon: 'settings' },
     ],
   },
 ];
@@ -170,6 +173,7 @@ export function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
       </Route>
 
       {/* Admin Dashboard */}
@@ -225,6 +229,8 @@ export function App() {
         <Route path="support" element={<PortalSupportPage />} />
         <Route path="notifications" element={<NotificationsView />} />
         <Route path="profile" element={<PortalProfilePage />} />
+        <Route path="avatar" element={<PortalAvatarPage />} />
+        <Route path="settings" element={<PortalSettingsPage />} />
       </Route>
 
       <Route element={<PublicLayout />}>

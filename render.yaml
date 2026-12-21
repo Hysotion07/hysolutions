@@ -39,9 +39,13 @@ services:
       - key: CASHFREE_WEBHOOK_SECRET
         sync: false
       - key: EMAIL_PROVIDER
-        value: smtp
+        value: resend
       - key: EMAIL_FROM
         value: support@hysolutions.co.in
+      - key: WELCOME_EMAIL_FROM
+        value: welcome@hysolutions.co.in
+      - key: WELCOME_EMAIL_FROM_NAME
+        value: HY Solutions
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
