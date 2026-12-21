@@ -481,7 +481,7 @@ export function PortalSettingsPage() {
       {activeTab === 'notifications' && (
         <div className="card" style={{ maxWidth: 680 }}>
           <h3>Email &amp; Account Notifications</h3>
-          <p className="text-sm text-muted mb-4">Choose which updates you would like to receive from HY Solutions.</p>
+          <p className="text-sm text-muted mb-4">Choose which updates you would like to receive from HY Solutions. Turning off promotional emails or product updates immediately cancels pending follow-up emails.</p>
           {[
             { key: 'account_alerts' as const, title: 'Account & Security Alerts', desc: 'Important sign-in, password, quotation, and project updates.' },
             { key: 'product_updates' as const, title: 'Product Updates', desc: 'New platform features, portal improvements, and service releases.' },

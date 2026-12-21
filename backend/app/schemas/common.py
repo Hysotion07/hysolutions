@@ -25,6 +25,7 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=8, max_length=72)
     phone: str = Field(default="", max_length=24)
     company_name: str = Field(default="", max_length=120)
+    marketing_consent: bool = False
 
     @field_validator("password")
     @classmethod
@@ -170,6 +171,114 @@ class ProfileUpdateRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     token: str = Field(min_length=10, max_length=256)
+
+
+class VerifyFirebaseEmailRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=8192)
+    full_name: str | None = Field(default=None, max_length=120)
+    marketing_consent: bool | None = None
+
+
+EmailTemplateName = Literal[
+    "hy-welcome-verified",
+    "hy-followup-01",
+    "hy-followup-02",
+    "hy-promotion",
+    "hy-service-announcement",
+    "hy-password-changed",
+]
+
+EmailCampaignType = Literal[
+    "promotion",
+    "service_announcement",
+    "website_update",
+    "offer",
+    "newsletter",
+]
+
+EmailRecipientMode = Literal[
+    "consented_all",
+    "promotional",
+    "newsletter",
+    "product_updates",
+    "verified_customers",
+    "selected_users",
+    "manual_emails",
+    "resend_audience",
+]
+
+
+class EmailCampaignCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    campaign_type: EmailCampaignType = "promotion"
+    template_name: EmailTemplateName = "hy-promotion"
+    subject: str = Field(min_length=2, max_length=180)
+    campaign_title: str = Field(min_length=2, max_length=160)
+    campaign_description: str = Field(min_length=2, max_length=4000)
+    custom_html_note: str = Field(default="", max_length=2000)
+    banner_url: str = Field(default="", max_length=1000)
+    campaign_url: str = Field(default="https://hysolutions.co.in/", max_length=1000)
+    button_text: str = Field(default="EXPLORE HY SOLUTIONS", min_length=1, max_length=60)
+    recipient_mode: EmailRecipientMode = "consented_all"
+    selected_user_ids: list[str] = Field(default_factory=list, max_length=250)
+    manual_emails: list[EmailStr] = Field(default_factory=list, max_length=250)
+    manual_consent_confirmed: bool = False
+    use_resend_broadcast: bool = False
+    resend_audience_id: str = Field(default="", max_length=128)
+
+
+class EmailCampaignUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    campaign_type: EmailCampaignType | None = None
+    template_name: EmailTemplateName | None = None
+    subject: str | None = Field(default=None, min_length=2, max_length=180)
+    campaign_title: str | None = Field(default=None, min_length=2, max_length=160)
+    campaign_description: str | None = Field(default=None, min_length=2, max_length=4000)
+    custom_html_note: str | None = Field(default=None, max_length=2000)
+    banner_url: str | None = Field(default=None, max_length=1000)
+    campaign_url: str | None = Field(default=None, max_length=1000)
+    button_text: str | None = Field(default=None, min_length=1, max_length=60)
+    recipient_mode: EmailRecipientMode | None = None
+    selected_user_ids: list[str] | None = Field(default=None, max_length=250)
+    manual_emails: list[EmailStr] | None = Field(default=None, max_length=250)
+    manual_consent_confirmed: bool | None = None
+    use_resend_broadcast: bool | None = None
+    resend_audience_id: str | None = Field(default=None, max_length=128)
+
+
+class EmailTemplatePreviewRequest(BaseModel):
+    template_name: EmailTemplateName
+    subject: str | None = Field(default=None, max_length=180)
+    first_name: str = Field(default="Aarav", max_length=60)
+    campaign_title: str = Field(default="", max_length=160)
+    campaign_description: str = Field(default="", max_length=4000)
+    banner_url: str = Field(default="", max_length=1000)
+    campaign_url: str = Field(default="https://hysolutions.co.in/", max_length=1000)
+    button_text: str = Field(default="EXPLORE HY SOLUTIONS", max_length=60)
+
+
+class EmailTestSendRequest(BaseModel):
+    to_email: EmailStr
+    first_name: str = Field(default="Admin", max_length=60)
+
+
+class EmailCampaignSendConfirmRequest(BaseModel):
+    confirm: bool = False
+    confirmation_phrase: str = Field(default="", max_length=32)
+
+
+class EmailCampaignScheduleRequest(BaseModel):
+    scheduled_at: datetime
+    confirm: bool = False
+    confirmation_phrase: str = Field(default="", max_length=32)
+
+
+class EmailUnsubscribeRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=1024)
+
+
+class ResendAudienceSyncRequest(BaseModel):
+    segment_id: str = Field(default="", max_length=128)
 
 
 class AccountDeletionRequest(BaseModel):

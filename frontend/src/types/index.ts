@@ -64,6 +64,9 @@ export interface User {
   avatar_config?: AvatarConfig;
   theme_preference?: 'light' | 'dark' | 'system';
   notification_preferences?: NotificationPreferences;
+  marketing_consent?: boolean;
+  marketing_unsubscribed?: boolean;
+  welcome_email_sent?: boolean;
   deletion_requested_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -436,4 +439,170 @@ export interface SiteBundle {
   portfolio: PortfolioItem[];
   testimonials: TestimonialItem[];
   blogs: BlogPost[];
+}
+
+export interface EmailTemplateMeta {
+  name: string;
+  display_name: string;
+  description: string;
+  default_subject: string;
+  category: string;
+  requires_marketing_consent: boolean;
+  has_unsubscribe: boolean;
+  has_banner: boolean;
+  variables: string[];
+  resend_variable_map: Record<string, string>;
+  resend_template_id: string | null;
+  resend_configured: boolean;
+  from_email: string;
+  from_name: string;
+}
+
+export interface EmailCampaignStats {
+  targeted: number;
+  eligible: number;
+  skipped_unsubscribed: number;
+  skipped_no_consent: number;
+  skipped_duplicate: number;
+  sent: number;
+  delivered: number;
+  bounced: number;
+  opened: number;
+  clicked: number;
+  failed: number;
+}
+
+export interface EmailCampaignItem {
+  id: string;
+  name: string;
+  campaign_type: 'promotion' | 'service_announcement' | 'website_update' | 'offer' | 'newsletter';
+  template_name:
+    | 'hy-welcome-verified'
+    | 'hy-followup-01'
+    | 'hy-followup-02'
+    | 'hy-promotion'
+    | 'hy-service-announcement'
+    | 'hy-password-changed';
+  subject: string;
+  campaign_title: string;
+  campaign_description: string;
+  custom_html_note?: string;
+  banner_url?: string;
+  campaign_url: string;
+  button_text: string;
+  recipient_mode:
+    | 'consented_all'
+    | 'promotional'
+    | 'newsletter'
+    | 'product_updates'
+    | 'verified_customers'
+    | 'selected_users'
+    | 'manual_emails'
+    | 'resend_audience';
+  selected_user_ids: string[];
+  manual_emails: string[];
+  manual_consent_confirmed?: boolean;
+  use_resend_broadcast?: boolean;
+  resend_audience_id?: string | null;
+  resend_broadcast_id?: string | null;
+  status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'partial_failed' | 'failed' | 'cancelled';
+  scheduled_at?: string | null;
+  sent_at?: string | null;
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
+  last_error?: string | null;
+  stats: EmailCampaignStats;
+  recipient_preview?: {
+    targeted: number;
+    eligible: number;
+    skipped_unsubscribed: number;
+    skipped_no_consent: number;
+    skipped_duplicate: number;
+  };
+  created_by_email?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface EmailLogItem {
+  id: string;
+  user_id?: string | null;
+  email: string;
+  template_name: string;
+  template_id?: string | null;
+  campaign_id?: string | null;
+  resend_email_id?: string | null;
+  subject: string;
+  category: string;
+  provider: string;
+  status: string;
+  delivery_status: string;
+  error_message?: string | null;
+  events?: Array<{ type: string; at: string; reason?: string }>;
+  sent_at?: string | null;
+  created_at: string;
+}
+
+export interface EmailJobItem {
+  id: string;
+  job_key: string;
+  job_type: string;
+  user_id?: string | null;
+  campaign_id?: string | null;
+  scheduled_for: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  last_error?: string | null;
+  processed_at?: string | null;
+  created_at: string;
+}
+
+export interface EmailSuppressionItem {
+  id: string;
+  email: string;
+  reason: string;
+  source: string;
+  user_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface EmailOverviewResponse {
+  metrics: {
+    total_sent: number;
+    total_failed: number;
+    total_delivered: number;
+    total_bounced: number;
+    total_opened: number;
+    total_clicked: number;
+    total_campaigns: number;
+    scheduled_campaigns: number;
+    pending_jobs: number;
+    suppressed_contacts: number;
+    consented_contacts: number;
+    verified_users: number;
+    campaign_sent_today: number;
+    campaign_daily_limit: number;
+    campaign_max_recipients: number;
+  };
+  provider: {
+    email_provider: string;
+    resend_configured: boolean;
+    resend_webhook_configured: boolean;
+    resend_audience_id: string | null;
+    cron_secret_configured: boolean;
+    scheduler_loop_enabled: boolean;
+    templates_total: number;
+    templates_configured: number;
+  };
+  templates: EmailTemplateMeta[];
+}
+
+export interface ResendAudienceInfo {
+  default_audience_id: string | null;
+  consented_contacts: number;
+  suppressed_contacts: number;
+  segments: Array<{ id: string; name: string; created_at?: string }>;
+  remote_error?: string | null;
 }

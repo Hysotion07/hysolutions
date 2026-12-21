@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +13,8 @@ from app.core.errors import register_exception_handlers
 from app.db.bootstrap import bootstrap_system_defaults
 from app.db.indexes import ensure_indexes
 from app.db.mongo import close_mongo_connection, connect_to_mongo, get_db, ping_database
-from app.routers import analytics, auth, catalog, documents, enquiries, health, payments, projects, quotations, support, users
+from app.routers import analytics, auth, catalog, documents, emails, enquiries, health, payments, projects, quotations, support, users
+from app.services.email_automation import run_due_email_jobs
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,6 +26,7 @@ logger = logging.getLogger("hy_solution")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
+    scheduler_task: asyncio.Task[None] | None = None
     if settings.app_env != "test":
         await connect_to_mongo()
         if await ping_database():
@@ -31,9 +34,27 @@ async def lifespan(_: FastAPI):
             await ensure_indexes(db)
             await bootstrap_system_defaults(db)
             logger.info("MongoDB connected, indexes verified, system defaults bootstrapped.")
+            if settings.enable_email_scheduler_loop:
+                async def _email_loop() -> None:
+                    interval = max(15, settings.email_scheduler_interval_seconds)
+                    while True:
+                        try:
+                            await run_due_email_jobs(db, max_jobs=50)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            logger.warning("In-app email scheduler tick failed: %s", exc)
+                        await asyncio.sleep(interval)
+
+                scheduler_task = asyncio.create_task(_email_loop())
+                logger.info("In-app email scheduler loop started (interval=%ss).", settings.email_scheduler_interval_seconds)
         else:
             logger.warning("MongoDB is unreachable at startup. Health check will report 'degraded' until available.")
     yield
+    if scheduler_task is not None:
+        scheduler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await scheduler_task
     if settings.app_env != "test":
         await close_mongo_connection()
 
@@ -59,7 +80,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+        allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Cron-Secret"],
         expose_headers=["Content-Disposition"],
     )
 
@@ -86,6 +107,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router)
     app.include_router(payments.router)
     app.include_router(support.router)
+    app.include_router(emails.router)
     app.include_router(analytics.router)
 
     return app

@@ -382,6 +382,7 @@ async def test_welcome_email_template_and_resend_delivery(test_ctx, monkeypatch)
     # 2. Configure Resend provider with fake key for mocked HTTP delivery
     monkeypatch.setenv("EMAIL_PROVIDER", "resend")
     monkeypatch.setenv("RESEND_API_KEY", "re_test_dummy_key")
+    monkeypatch.setenv("RESEND_TEMPLATE_HY_WELCOME_VERIFIED", "")
     get_settings.cache_clear()
 
     sent_requests: list[dict] = []
@@ -410,7 +411,12 @@ async def test_welcome_email_template_and_resend_delivery(test_ctx, monkeypatch)
             sent_requests.append({"url": url, "headers": headers or {}, "json": json or {}})
             return _FakeResp(next_response)
 
-    with patch("app.services.notifications.httpx.AsyncClient", _FakeAsyncClient):
+        async def request(self, method, url, headers=None, json=None):
+            return await self.post(url, headers=headers, json=json)
+
+    with patch("app.services.notifications.httpx.AsyncClient", _FakeAsyncClient), patch(
+        "app.services.resend_client.httpx.AsyncClient", _FakeAsyncClient
+    ):
         reg = await client.post(
             "/api/v1/auth/register",
             json={
@@ -423,20 +429,30 @@ async def test_welcome_email_template_and_resend_delivery(test_ctx, monkeypatch)
         assert reg.status_code == 201, reg.text
         user_id = reg.json()["user"]["id"]
 
-        welcome_reqs = [r for r in sent_requests if r["json"].get("subject") == "Welcome to HY Solutions!"]
+        # Welcome email must NOT fire before email verification
         verify_reqs = [r for r in sent_requests if r["json"].get("subject") == "Verify Your HY Solutions Email"]
-        assert len(welcome_reqs) == 1
+        welcome_before = [r for r in sent_requests if "Welcome to HY Solutions" in str(r["json"].get("subject", ""))]
         assert len(verify_reqs) == 1
+        assert len(welcome_before) == 0
+        assert "VERIFY EMAIL ADDRESS" in verify_reqs[0]["json"]["html"]
+
+        user_doc_pre = await db.users.find_one({"_id": ObjectId(user_id)})
+        assert not user_doc_pre.get("welcome_email_sent")
+
+        # Mark email_verified=True (simulating verified flow) and verify send_welcome_email triggers once
+        await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {"email_verified": True}})
+        sent_ok = await send_welcome_email(db, user_id=user_id, full_name="Riya Sharma", email="riya@example.com")
+        assert sent_ok is True
+
+        welcome_reqs = [r for r in sent_requests if "Welcome to HY Solutions" in str(r["json"].get("subject", ""))]
+        assert len(welcome_reqs) == 1
         req = welcome_reqs[0]
         assert req["url"] == "https://api.resend.com/emails"
         assert req["headers"]["Authorization"] == "Bearer re_test_dummy_key"
-        assert req["headers"]["Idempotency-Key"] == f"welcome-{user_id}"
+        assert req["headers"]["Idempotency-Key"] == f"welcome-verified-{user_id}"
         assert req["json"]["from"] == "HY Solutions <welcome@hysolutions.co.in>"
         assert req["json"]["to"] == ["riya@example.com"]
-        assert req["json"]["subject"] == "Welcome to HY Solutions!"
-        assert "Welcome, Riya!" in req["json"]["html"]
-        assert "Welcome to HY Solutions, Riya!" in req["json"]["text"]
-        assert "VERIFY EMAIL ADDRESS" in verify_reqs[0]["json"]["html"]
+        assert "Welcome to HY Solutions, Riya!" in req["json"]["html"]
 
         user_doc = await db.users.find_one({"_id": ObjectId(user_id)})
         assert user_doc["welcome_email_sent"] is True
@@ -445,9 +461,9 @@ async def test_welcome_email_template_and_resend_delivery(test_ctx, monkeypatch)
         # 3. Duplicate send is skipped
         dup_sent = await send_welcome_email(db, user_id=user_id, full_name="Riya Sharma", email="riya@example.com")
         assert dup_sent is False
-        assert len([r for r in sent_requests if r["json"].get("subject") == "Welcome to HY Solutions!"]) == 1
+        assert len([r for r in sent_requests if "Welcome to HY Solutions" in str(r["json"].get("subject", ""))]) == 1
 
-        # 4. Provider failure does not block registration or mark welcome_email_sent=True
+        # 4. Provider failure does not block verification or mark welcome_email_sent=True
         next_response = {"status_code": 403, "json": {"message": "Domain not verified"}, "text": '{"message":"Domain not verified"}'}
         reg_fail = await client.post(
             "/api/v1/auth/register",
@@ -460,7 +476,10 @@ async def test_welcome_email_template_and_resend_delivery(test_ctx, monkeypatch)
         )
         assert reg_fail.status_code == 201, reg_fail.text
         fail_user_id = reg_fail.json()["user"]["id"]
-        assert len([r for r in sent_requests if r["json"].get("subject") == "Welcome to HY Solutions!"]) == 2
+        await db.users.update_one({"_id": ObjectId(fail_user_id)}, {"$set": {"email_verified": True}})
+        fail_ok = await send_welcome_email(db, user_id=fail_user_id, full_name="Arjun Verma", email="arjun@example.com")
+        assert fail_ok is False
+        assert len([r for r in sent_requests if "Welcome to HY Solutions" in str(r["json"].get("subject", ""))]) == 2
 
         fail_doc = await db.users.find_one({"_id": ObjectId(fail_user_id)})
         assert not fail_doc.get("welcome_email_sent")

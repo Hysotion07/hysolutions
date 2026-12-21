@@ -16,6 +16,69 @@ const NAV_ITEMS = [
   { to: '/contact', label: 'Contact' },
 ];
 
+const DEFAULT_QUICK_LINKS = [
+  { label: 'About Us', href: '/about' },
+  { label: 'Services', href: '/services' },
+  { label: 'Portfolio', href: '/portfolio' },
+  { label: 'Pricing', href: '/pricing' },
+  { label: 'Blog', href: '/blog' },
+  { label: 'Contact', href: '/contact' },
+];
+
+function resolveFooterLink(rawHref: unknown): { kind: 'internal' | 'external' | 'contact' | 'invalid'; href: string } {
+  const value = typeof rawHref === 'string' ? rawHref.trim() : '';
+  if (!value) return { kind: 'invalid', href: '' };
+  const lower = value.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('vbscript:')) {
+    return { kind: 'invalid', href: '' };
+  }
+  if (lower.startsWith('mailto:') || lower.startsWith('tel:')) {
+    return { kind: 'contact', href: value };
+  }
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    try {
+      const parsed = new URL(value);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'hysolutions.co.in' || host === 'www.hysolutions.co.in') {
+        const internalPath = `${parsed.pathname || '/'}${parsed.search}${parsed.hash}`.replace(/\/+$/, '') || '/';
+        return { kind: 'internal', href: internalPath };
+      }
+      return { kind: 'external', href: value };
+    } catch {
+      return { kind: 'invalid', href: '' };
+    }
+  }
+  if (value.startsWith('//')) {
+    return { kind: 'invalid', href: '' };
+  }
+  const normalized = value.startsWith('/') ? value : `/${value}`;
+  return { kind: 'internal', href: normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized };
+}
+
+function FooterSmartLink({ href, label, className }: { href: string; label: string; className?: string }) {
+  const resolved = resolveFooterLink(href);
+  if (resolved.kind === 'invalid') return null;
+  if (resolved.kind === 'external') {
+    return (
+      <a href={resolved.href} target="_blank" rel="noopener noreferrer" className={className}>
+        {label}
+      </a>
+    );
+  }
+  if (resolved.kind === 'contact') {
+    return (
+      <a href={resolved.href} className={className}>
+        {label}
+      </a>
+    );
+  }
+  return (
+    <Link to={resolved.href} className={className}>
+      {label}
+    </Link>
+  );
+}
+
 export function PublicLayout() {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
@@ -26,6 +89,13 @@ export function PublicLayout() {
   const footer = bundle?.site_content?.footer_content || {};
   const companyName = business.company_name || 'HY Solution';
   const tagline = business.tagline || 'Building Ideas. Creating Digital Solutions.';
+  const contactEmail = business.email || 'support@hysolutions.co.in';
+  const contactPhone = typeof business.phone === 'string' ? business.phone.trim() : '';
+  const phoneHref = contactPhone ? `tel:${contactPhone.replace(/[^+\d]/g, '')}` : '';
+  const quickLinks =
+    Array.isArray(footer.quick_links) && footer.quick_links.length > 0
+      ? footer.quick_links
+      : DEFAULT_QUICK_LINKS;
   const portalPath = user?.is_staff ? '/admin' : '/portal';
 
   return (
@@ -157,53 +227,64 @@ export function PublicLayout() {
       <footer className="site-footer">
         <div className="container">
           <div className="footer-grid">
-            <div>
-              <div className="mb-4">
+            <div className="footer-brand">
+              <Link to="/" className="footer-brand-link" aria-label={`${companyName} Home`}>
                 <span className="brand-logo-full-wrap">
                   <img src="/hy-solutions-logo.png" alt={companyName} className="brand-logo-full" />
                 </span>
-              </div>
+              </Link>
               <p className="text-sm mb-2">{footer.summary || tagline}</p>
-              <p className="text-xs text-muted">{tagline}</p>
+              <p className="text-xs text-muted mb-0">{tagline}</p>
             </div>
 
-            <div className="footer-col">
+            <div className="footer-col footer-col-company">
               <h4>Company</h4>
               <ul className="footer-links">
-                {(footer.quick_links || [
-                  { label: 'About Us', href: '/about' },
-                  { label: 'Services', href: '/services' },
-                  { label: 'Portfolio', href: '/portfolio' },
-                  { label: 'Pricing', href: '/pricing' },
-                  { label: 'Blog', href: '/blog' },
-                  { label: 'Contact', href: '/contact' },
-                ]).map((lnk: any) => (
-                  <li key={lnk.href}>
-                    <Link to={lnk.href}>{lnk.label}</Link>
-                  </li>
-                ))}
+                {quickLinks.map((lnk: any, idx: number) => {
+                  const label = typeof lnk?.label === 'string' ? lnk.label : '';
+                  const href = typeof lnk?.href === 'string' ? lnk.href : '';
+                  if (!label || !href) return null;
+                  return (
+                    <li key={`${href}-${idx}`}>
+                      <FooterSmartLink href={href} label={label} />
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 
-            <div className="footer-col">
+            <div className="footer-col footer-col-access">
               <h4>Client Access</h4>
               <ul className="footer-links">
-                <li><Link to="/login">Sign In</Link></li>
-                <li><Link to="/register">Customer Registration</Link></li>
-                <li><Link to="/portal">Customer Portal</Link></li>
-                <li><Link to="/portal/support">Support Desk</Link></li>
+                {user ? (
+                  <>
+                    <li><Link to={portalPath}>{user.is_staff ? 'Admin Dashboard' : 'My Dashboard'}</Link></li>
+                    <li><Link to="/portal/profile">My Profile</Link></li>
+                    <li><Link to="/portal/settings">Account Settings</Link></li>
+                    <li><Link to="/portal/support">Support Desk</Link></li>
+                  </>
+                ) : (
+                  <>
+                    <li><Link to="/login">Sign In</Link></li>
+                    <li><Link to="/register">Customer Registration</Link></li>
+                    <li><Link to="/portal">Customer Portal</Link></li>
+                    <li><Link to="/portal/support">Support Desk</Link></li>
+                  </>
+                )}
               </ul>
             </div>
 
-            <div className="footer-col">
+            <div className="footer-col footer-col-contact">
               <h4>Contact</h4>
               <ul className="footer-links">
-                {business.email && (
+                <li>
+                  <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+                </li>
+                {contactPhone && phoneHref && (
                   <li>
-                    <a href={`mailto:${business.email}`}>{business.email}</a>
+                    <a href={phoneHref}>{contactPhone}</a>
                   </li>
                 )}
-                {business.phone && <li>{business.phone}</li>}
                 {business.address && <li>{business.address}</li>}
                 {business.support_hours && <li className="text-xs text-muted">{business.support_hours}</li>}
               </ul>
@@ -211,14 +292,14 @@ export function PublicLayout() {
           </div>
 
           <div className="footer-bottom">
-            <span>© {new Date().getFullYear()} {footer.copyright_text || `${companyName}. All rights reserved.`}</span>
-            <div className="flex gap-4 wrap">
-              <Link to="/privacy-policy" className="text-muted">Privacy Policy</Link>
-              <Link to="/terms-and-conditions" className="text-muted">Terms &amp; Conditions</Link>
-              <Link to="/refund-policy" className="text-muted">Refund Policy</Link>
-              <a href="/sitemap.xml" className="text-muted">Sitemap</a>
-              <a href="/robots.txt" className="text-muted">Robots</a>
-            </div>
+            <span className="footer-copy">© {new Date().getFullYear()} {footer.copyright_text || `${companyName}. All rights reserved.`}</span>
+            <nav className="footer-legal-links" aria-label="Legal and site links">
+              <Link to="/privacy-policy">Privacy Policy</Link>
+              <Link to="/terms-and-conditions">Terms &amp; Conditions</Link>
+              <Link to="/refund-policy">Refund Policy</Link>
+              <a href="/sitemap.xml" rel="noopener">Sitemap</a>
+              <a href="/robots.txt" rel="noopener">Robots</a>
+            </nav>
           </div>
         </div>
       </footer>

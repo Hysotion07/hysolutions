@@ -20,6 +20,14 @@ async def health_check() -> dict[str, object]:
         (settings.email_provider == "smtp" and bool(settings.smtp_host and settings.smtp_username and settings.smtp_password))
         or (settings.email_provider == "resend" and bool(settings.resend_api_key))
     )
+    template_ids = [
+        settings.resend_template_hy_welcome_verified,
+        settings.resend_template_hy_followup_01,
+        settings.resend_template_hy_followup_02,
+        settings.resend_template_hy_promotion,
+        settings.resend_template_hy_service_announcement,
+        settings.resend_template_hy_password_changed,
+    ]
     return {
         "status": "ok" if db_ok else "degraded",
         "service": settings.app_name,
@@ -30,6 +38,8 @@ async def health_check() -> dict[str, object]:
         "cashfree_configured": settings.cashfree_configured,
         "email_provider": settings.email_provider,
         "email_configured": email_configured,
+        "resend_templates_configured": sum(1 for tid in template_ids if tid),
+        "resend_webhook_configured": bool(settings.resend_webhook_secret),
     }
 
 

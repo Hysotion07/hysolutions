@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import asyncio
+import hashlib
+import secrets
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2 import id_token as google_id_token
 
 from app.core.config import get_settings
 from app.core.deps import AuthenticatedUser, get_current_user, get_request_meta
@@ -34,8 +39,13 @@ from app.schemas.common import (
     RegisterRequest,
     ResetPasswordRequest,
     VerifyEmailRequest,
+    VerifyFirebaseEmailRequest,
 )
 from app.services.audit import write_audit_log
+from app.services.email_automation import (
+    cancel_pending_followups,
+    send_verified_welcome_email,
+)
 from app.services.notifications import (
     create_notification,
     send_email_verification_email,
@@ -70,6 +80,9 @@ def _enrich_user_out(user_doc: dict, *, is_staff: bool, permissions: list[str]) 
     user_out["last_name"] = str(user_out.get("last_name") or derived_last)
     user_out["display_name"] = str(user_out.get("display_name") or full_name)
     user_out["email_verified"] = bool(user_out.get("email_verified", False))
+    user_out["marketing_consent"] = bool(user_out.get("marketing_consent", False))
+    user_out["marketing_unsubscribed"] = bool(user_out.get("marketing_unsubscribed", False))
+    user_out["welcome_email_sent"] = bool(user_out.get("welcome_email_sent", False))
     user_out["theme_preference"] = user_out.get("theme_preference") or "system"
     default_prefs = NotificationPreferences().model_dump()
     existing_prefs = user_out.get("notification_preferences")
@@ -175,6 +188,8 @@ async def register_customer(
     now = utc_now()
     full_name = payload.full_name.strip()
     first_name, last_name = _split_name(full_name)
+    default_prefs = NotificationPreferences().model_dump()
+    default_prefs["promotional_emails"] = bool(payload.marketing_consent)
     user_doc = {
         "full_name": full_name,
         "first_name": first_name,
@@ -189,7 +204,12 @@ async def register_customer(
         "gstin": "",
         "avatar_config": AvatarConfig().model_dump(),
         "theme_preference": "system",
-        "notification_preferences": NotificationPreferences().model_dump(),
+        "notification_preferences": default_prefs,
+        "marketing_consent": bool(payload.marketing_consent),
+        "marketing_consent_at": now if payload.marketing_consent else None,
+        "marketing_unsubscribed": False,
+        "welcome_email_sent": False,
+        "followup_cancelled": False,
         "is_active": True,
         "email_verified": False,
         "token_version": 0,
@@ -224,13 +244,7 @@ async def register_customer(
     settings = get_settings()
     verify_token = await _issue_email_verification_token(db, user_id)
     verify_url = f"{_site_base_from_request(request)}/verify-email?token={verify_token}"
-    background_tasks.add_task(
-        send_welcome_email,
-        db,
-        user_id=user_id,
-        full_name=full_name,
-        email=email,
-    )
+    # Welcome email (hy-welcome-verified) is intentionally sent ONLY after email verification.
     background_tasks.add_task(
         send_email_verification_email,
         to_email=email,
@@ -360,9 +374,34 @@ async def update_me(
     if "display_name" in updates and not str(updates["display_name"]).strip():
         updates["display_name"] = str(updates.get("full_name") or user.raw.get("full_name") or "")
 
-    updates["updated_at"] = utc_now()
+    now = utc_now()
+    cancel_followups_needed = False
+    if "notification_preferences" in updates and isinstance(updates["notification_preferences"], dict):
+        new_prefs = updates["notification_preferences"]
+        opted_in = bool(new_prefs.get("promotional_emails") or new_prefs.get("newsletter"))
+        if opted_in:
+            updates["marketing_consent"] = True
+            updates["marketing_consent_at"] = user.raw.get("marketing_consent_at") or now
+            updates["marketing_unsubscribed"] = False
+            updates["followup_cancelled"] = False
+            # Clear user-initiated unsubscribe suppression if they explicitly re-subscribe (never clear hard bounces/complaints)
+            sup_id = hashlib.sha256(user.email.strip().lower().encode("utf-8")).hexdigest()[:32]
+            sup_doc = await db.email_suppression_list.find_one({"_id": sup_id})
+            if sup_doc and sup_doc.get("reason") == "unsubscribed":
+                await db.email_suppression_list.delete_one({"_id": sup_id})
+        else:
+            prev_consent = bool(user.raw.get("marketing_consent", False))
+            if prev_consent or new_prefs.get("product_updates") is False:
+                updates["marketing_consent"] = False
+                updates["marketing_unsubscribed"] = True
+                updates["marketing_unsubscribed_at"] = now
+                cancel_followups_needed = True
+
+    updates["updated_at"] = now
     user_oid = parse_object_id(user.id, "user")
     await db.users.update_one({"_id": user_oid}, {"$set": updates})
+    if cancel_followups_needed:
+        await cancel_pending_followups(db, user_id=user.id, reason="preferences_opt_out")
     updated = await db.users.find_one({"_id": user_oid})
 
     # Log concise audit record without dumping entire payloads
@@ -433,7 +472,11 @@ async def resend_verification_email(
 
 
 @router.post("/verify-email", dependencies=[Depends(auth_limiter)])
-async def verify_email(payload: VerifyEmailRequest, request: Request) -> dict[str, str]:
+async def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, object]:
     db = get_db()
     token_hash = hash_token(payload.token)
     record = await db.email_verification_tokens.find_one({"token_hash": token_hash, "used": False})
@@ -471,7 +514,137 @@ async def verify_email(payload: VerifyEmailRequest, request: Request) -> dict[st
         summary="Email address verified via secure link.",
         **get_request_meta(request),
     )
-    return {"message": "Your email address has been verified successfully."}
+    background_tasks.add_task(
+        send_verified_welcome_email,
+        db,
+        user_id=str(user_oid),
+        require_verified=True,
+    )
+    return {
+        "message": "Your email address has been verified successfully.",
+        "email_verified": True,
+    }
+
+
+@router.post("/verify-firebase-email", dependencies=[Depends(auth_limiter)])
+async def verify_firebase_email(
+    payload: VerifyFirebaseEmailRequest,
+    request: Request,
+) -> dict[str, object]:
+    """
+    Verify a Firebase Authentication ID token server-side, confirm email_verified=true,
+    update/link the user record in Firestore, and trigger the `hy-welcome-verified` email
+    idempotently (never stores or logs the raw Firebase ID token).
+    """
+    settings = get_settings()
+    try:
+        claims = await asyncio.to_thread(
+            google_id_token.verify_firebase_token,
+            payload.id_token,
+            GoogleAuthRequest(),
+            audience=settings.firebase_project_id,
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Firebase ID token.",
+        )
+
+    if not isinstance(claims, dict):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Firebase token claims.")
+
+    email_verified = claims.get("email_verified") is True
+    firebase_uid = str(claims.get("user_id") or claims.get("sub") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    if not firebase_uid or not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Firebase token is missing email or uid.")
+
+    if not email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Firebase email address is not verified yet. Please click the verification link first.",
+        )
+
+    db = get_db()
+    now = utc_now()
+    user_doc = await db.users.find_one({"firebase_uid": firebase_uid})
+    if not user_doc:
+        user_doc = await db.users.find_one({"email": email})
+
+    if user_doc:
+        updates: dict[str, object] = {
+            "firebase_uid": firebase_uid,
+            "email_verified": True,
+            "email_verified_at": user_doc.get("email_verified_at") or now,
+            "updated_at": now,
+        }
+        if payload.marketing_consent is True and not user_doc.get("marketing_unsubscribed", False):
+            prefs = dict(user_doc.get("notification_preferences") or NotificationPreferences().model_dump())
+            prefs["promotional_emails"] = True
+            updates["notification_preferences"] = prefs
+            updates["marketing_consent"] = True
+            updates["marketing_consent_at"] = user_doc.get("marketing_consent_at") or now
+        await db.users.update_one({"_id": user_doc["_id"]}, {"$set": updates})
+        user_id = str(user_doc["_id"])
+    else:
+        full_name = (payload.full_name or str(claims.get("name") or "") or email.split("@", 1)[0]).strip()[:120]
+        first_name, last_name = _split_name(full_name)
+        consented = bool(payload.marketing_consent)
+        prefs = NotificationPreferences().model_dump()
+        prefs["promotional_emails"] = consented
+        new_user = {
+            "full_name": full_name,
+            "first_name": first_name,
+            "last_name": last_name,
+            "display_name": full_name,
+            "email": email,
+            "firebase_uid": firebase_uid,
+            "password_hash": hash_password(secrets.token_urlsafe(32)),
+            "role": "customer",
+            "phone": "",
+            "company_name": "",
+            "address": "",
+            "gstin": "",
+            "avatar_config": AvatarConfig().model_dump(),
+            "theme_preference": "system",
+            "notification_preferences": prefs,
+            "marketing_consent": consented,
+            "marketing_consent_at": now if consented else None,
+            "marketing_unsubscribed": False,
+            "welcome_email_sent": False,
+            "followup_cancelled": False,
+            "is_active": True,
+            "email_verified": True,
+            "email_verified_at": now,
+            "token_version": 0,
+            "created_at": now,
+            "updated_at": now,
+            "last_login_at": now,
+        }
+        res_ins = await db.users.insert_one(new_user)
+        user_id = str(res_ins.inserted_id)
+
+    await write_audit_log(
+        db,
+        action="auth.firebase_email_verified",
+        resource_type="user",
+        resource_id=user_id,
+        actor_id=user_id,
+        actor_email=email,
+        actor_role=str((user_doc or {}).get("role", "customer")),
+        summary="Email address verified via Firebase ID token.",
+        **get_request_meta(request),
+    )
+
+    welcome_sent = await send_verified_welcome_email(db, user_id=user_id, require_verified=True)
+    refreshed = await db.users.find_one({"_id": parse_object_id(user_id, "user")}) or {}
+    return {
+        "message": "Firebase email verification confirmed.",
+        "email_verified": True,
+        "welcome_email_sent": bool(refreshed.get("welcome_email_sent", False)),
+        "welcome_email_triggered_now": bool(welcome_sent),
+        "user_id": user_id,
+    }
 
 
 @router.get("/sessions")
@@ -712,6 +885,8 @@ async def change_password(
         to_email=user.email,
         full_name=str(user.raw.get("full_name", "")),
         cta_url="/login",
+        db=db,
+        user_id=user.id,
     )
     updated_user = await db.users.find_one({"_id": user_oid}) or user.raw
     pair = await _issue_token_pair(db, updated_user, request_meta=meta)
@@ -814,5 +989,7 @@ async def reset_password(
         to_email=str(user_doc.get("email", "")),
         full_name=str(user_doc.get("full_name", "")),
         cta_url="/login",
+        db=db,
+        user_id=str(user_oid),
     )
     return {"message": "Password has been reset successfully. You may now sign in."}

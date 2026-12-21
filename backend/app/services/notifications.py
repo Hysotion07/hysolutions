@@ -379,48 +379,14 @@ async def send_welcome_email(
     db: Any,
     *,
     user_id: str,
-    full_name: str,
-    email: str,
+    full_name: str = "",
+    email: str = "",
+    require_verified: bool = True,
 ) -> bool:
-    settings = get_settings()
-    try:
-        user_oid = parse_object_id(user_id, "user")
-        user_doc = await db.users.find_one({"_id": user_oid})
-    except Exception as exc:
-        logger.warning("Failed to load user %s before sending welcome email: %s", user_id, exc)
-        return False
+    """Delegate to the verified-only Resend template automation pipeline."""
+    from app.services.email_automation import send_verified_welcome_email
 
-    if not user_doc:
-        logger.warning("User %s not found; skipping welcome email.", user_id)
-        return False
-    if user_doc.get("welcome_email_sent"):
-        return False
-
-    subject, html_body, text_body = render_welcome_email(full_name)
-    ok, message_id = await _deliver_email(
-        to_email=email,
-        subject=subject,
-        html_body=html_body,
-        text_body=text_body,
-        from_email=settings.welcome_email_from,
-        from_name=settings.welcome_email_from_name,
-        log_link=f"{settings.public_site_url.rstrip('/')}/",
-        idempotency_key=f"welcome-{user_id}",
-    )
-    if not ok:
-        return False
-
-    updates: dict[str, Any] = {
-        "welcome_email_sent": True,
-        "welcome_email_sent_at": utc_now(),
-    }
-    if message_id:
-        updates["welcome_email_id"] = message_id
-    try:
-        await db.users.update_one({"_id": user_oid}, {"$set": updates})
-    except Exception as exc:
-        logger.warning("Welcome email sent to %s, but failed to persist tracking status: %s", email, exc)
-    return True
+    return await send_verified_welcome_email(db, user_id=user_id, require_verified=require_verified)
 
 
 async def send_password_reset_email(
@@ -464,7 +430,19 @@ async def send_password_changed_email(
     to_email: str,
     full_name: str,
     cta_url: str = "/login",
+    db: Any = None,
+    user_id: str | None = None,
 ) -> bool:
+    if db is not None:
+        from app.services.email_automation import send_password_changed_templated_email
+
+        return await send_password_changed_templated_email(
+            db,
+            to_email=to_email,
+            full_name=full_name,
+            user_id=user_id,
+            cta_url=cta_url,
+        )
     timestamp_label = utc_now().strftime("%d %b %Y, %H:%M UTC")
     subject, html_body, text_body = render_security_alert_email(
         full_name=full_name,

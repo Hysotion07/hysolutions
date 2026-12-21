@@ -41,9 +41,9 @@ export function LoginPage() {
         setThemeMode(user.theme_preference);
       }
       showToast(`Welcome back, ${user.first_name || user.full_name}!`, 'success');
-      if (from && typeof from === 'string') {
+      if (from && typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')) {
         const target =
-          user.is_staff && from.startsWith('/portal')
+          user.is_staff && (from === '/portal' || from === '/portal/')
             ? '/admin'
             : !user.is_staff && from.startsWith('/admin')
               ? '/portal'
@@ -96,7 +96,7 @@ export function RegisterPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [form, setForm] = useState({ full_name: '', email: '', password: '', phone: '', company_name: '' });
+  const [form, setForm] = useState({ full_name: '', email: '', password: '', phone: '', company_name: '', marketing_consent: false });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -106,7 +106,7 @@ export function RegisterPage() {
     setLoading(true);
     try {
       await register(form);
-      showToast('Account created! Check your email for your welcome & verification links.', 'success');
+      showToast('Account created! Please verify your email to unlock your welcome guide.', 'success');
       navigate('/portal', { replace: true });
     } catch (err: any) {
       setError(err.message);
@@ -155,6 +155,15 @@ export function RegisterPage() {
             />
             <span className="field-hint">Minimum 8 characters with at least one letter and one number.</span>
           </div>
+          <label className="flex items-start gap-2 mb-4 text-xs text-muted" style={{ cursor: 'pointer', lineHeight: 1.5 }}>
+            <input
+              type="checkbox"
+              checked={form.marketing_consent}
+              onChange={(e) => setForm({ ...form, marketing_consent: e.target.checked })}
+              style={{ marginTop: 2 }}
+            />
+            <span>I would like to receive occasional service announcements, offers, and updates from HY Solutions. You can unsubscribe anytime.</span>
+          </label>
           <button type="submit" className="btn btn-filled w-full btn-lg" disabled={loading}>
             {loading ? 'Creating Account...' : 'Create Account'}
           </button>

@@ -9,6 +9,7 @@ interface RegisterInput {
   password: string;
   phone?: string;
   company_name?: string;
+  marketing_consent?: boolean;
 }
 
 interface AuthContextValue {

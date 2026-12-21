@@ -15,6 +15,7 @@ import {
   AdminTestimonialsPage,
 } from './pages/admin/AdminCatalogPages';
 import { AdminEnquiriesPage, AdminQuotationsPage } from './pages/admin/AdminEnquiriesQuotations';
+import { AdminEmailCampaignsPage } from './pages/admin/AdminEmailCampaignsPage';
 import { AdminInvoicesPage, AdminPaymentsPage, AdminRefundsPage } from './pages/admin/AdminFinancePages';
 import {
   AdminDocumentsPage,
@@ -52,6 +53,7 @@ import { PrivacyPolicyPage, RefundPolicyPage, TermsPage } from './pages/public/L
 import { PortfolioDetailPage, PortfolioPage } from './pages/public/PortfolioPages';
 import { PricingPage } from './pages/public/PricingPage';
 import { ServiceDetailPage, ServicesPage } from './pages/public/ServicesPages';
+import { UnsubscribePage } from './pages/public/UnsubscribePage';
 
 const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
@@ -101,6 +103,12 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
       { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'history', permission: 'audit:read' },
     ],
   },
+  {
+    label: 'Marketing & Email',
+    items: [
+      { to: '/admin/email-campaigns', label: 'Email Campaigns', icon: 'mail', permission: 'emails:read' },
+    ],
+  },
 ];
 
 const PORTAL_NAV_GROUPS: NavGroup[] = [
@@ -144,7 +152,18 @@ function NotFoundPage() {
 }
 
 export function App() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    if (hash) {
+      const target = document.getElementById(hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [pathname, hash]);
 
   useEffect(() => {
     if (!pathname.startsWith('/admin') && !pathname.startsWith('/portal')) {
@@ -174,6 +193,7 @@ export function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/unsubscribe" element={<UnsubscribePage />} />
       </Route>
 
       {/* Admin Dashboard */}
@@ -203,6 +223,7 @@ export function App() {
         <Route path="invoices" element={<ProtectedRoute requireStaff permission="invoices:read"><AdminInvoicesPage /></ProtectedRoute>} />
         <Route path="refunds" element={<ProtectedRoute requireStaff permission="payments:read"><AdminRefundsPage /></ProtectedRoute>} />
         <Route path="tickets" element={<ProtectedRoute requireStaff permission="tickets:read"><AdminSupportPage /></ProtectedRoute>} />
+        <Route path="email-campaigns" element={<ProtectedRoute requireStaff permission="emails:read"><AdminEmailCampaignsPage /></ProtectedRoute>} />
         <Route path="notifications" element={<NotificationsView allowBroadcast />} />
         <Route path="content" element={<ProtectedRoute requireStaff permission="content:write"><AdminContentPage /></ProtectedRoute>} />
         <Route path="seo" element={<ProtectedRoute requireStaff permission="seo:write"><AdminSeoPage /></ProtectedRoute>} />

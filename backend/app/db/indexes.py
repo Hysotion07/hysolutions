@@ -118,6 +118,29 @@ async def ensure_indexes(db: Any) -> None:
             ([("actor_id", ASCENDING)], {"name": "idx_audit_actor"}),
             ([("resource_type", ASCENDING), ("resource_id", ASCENDING)], {"name": "idx_audit_resource"}),
         ],
+        "email_logs": [
+            ([("resend_email_id", ASCENDING)], {"name": "idx_email_log_resend_id"}),
+            ([("campaign_id", ASCENDING), ("created_at", DESCENDING)], {"name": "idx_email_log_campaign"}),
+            ([("user_id", ASCENDING), ("created_at", DESCENDING)], {"name": "idx_email_log_user"}),
+            ([("status", ASCENDING), ("delivery_status", ASCENDING)], {"name": "idx_email_log_status"}),
+            ([("template_name", ASCENDING), ("created_at", DESCENDING)], {"name": "idx_email_log_template"}),
+        ],
+        "email_campaigns": [
+            ([("status", ASCENDING), ("created_at", DESCENDING)], {"name": "idx_email_campaign_status"}),
+            ([("scheduled_at", ASCENDING)], {"name": "idx_email_campaign_scheduled"}),
+        ],
+        "email_jobs": [
+            ([("status", ASCENDING), ("scheduled_for", ASCENDING)], {"name": "idx_email_job_status_due"}),
+            ([("user_id", ASCENDING), ("status", ASCENDING)], {"name": "idx_email_job_user_status"}),
+            ([("campaign_id", ASCENDING)], {"name": "idx_email_job_campaign"}),
+        ],
+        "email_suppression_list": [
+            ([("email", ASCENDING)], {"unique": True, "name": "uniq_email_suppression_email"}),
+        ],
+        "email_webhook_events": [
+            ([("svix_id", ASCENDING)], {"name": "idx_email_webhook_svix"}),
+            ([("received_at", DESCENDING)], {"name": "idx_email_webhook_received"}),
+        ],
     }
 
     for collection_name, index_list in specs.items():

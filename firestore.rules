@@ -140,13 +140,20 @@ rules_version = '2';
 //   FastAPI backend (/api/v1/public/site-bundle), which strips `updated_by`.
 //
 // Collections containing auth secrets, PII, internal workflow, billing,
-// gateway webhooks, counters, or audit data (all client access denied):
+// gateway webhooks, counters, email automation, or audit data (all client
+// access denied):
 //   - users                 (email, password_hash, phone, address, gstin, role, token_version,
 //                            first_name, last_name, display_name, avatar_config,
 //                            theme_preference, notification_preferences, email_verified,
 //                            email_verified_at, verification_email_last_sent_at,
 //                            welcome_email_sent, welcome_email_sent_at, welcome_email_id,
-//                            deletion_requested_at)
+//                            deletion_requested_at; optional: firebase_uid,
+//                            marketing_consent, marketing_consent_at,
+//                            marketing_unsubscribed, marketing_unsubscribed_at,
+//                            resend_contact_id, welcome_email_error,
+//                            followup_01_sent, followup_01_sent_at,
+//                            followup_02_sent, followup_02_sent_at,
+//                            followup_cancelled, followup_cancelled_at)
 //   - roles                 (RBAC definitions and permissions)
 //   - refresh_tokens        (token_hash, user_id, expires_at, ip_address, user_agent)
 //   - password_reset_tokens (token_hash, expires_at)
@@ -166,6 +173,24 @@ rules_version = '2';
 //   - webhook_events        (Cashfree webhook payloads and event keys)
 //   - counters              (atomic sequence counters for IDs/numbers)
 //   - audit_logs            (actor_email, actor_role, ip_address, resource actions)
+//   - email_logs            (user_id, email, template_name, template_id, campaign_id,
+//                            resend_email_id, subject, category, idempotency_key,
+//                            provider, status, delivery_status, error_message, events,
+//                            sent_at, created_at, updated_at — never stores API keys or
+//                            auth secrets)
+//   - email_campaigns       (name, campaign_type, template_name, subject, campaign_title,
+//                            campaign_description, custom_html_note, banner_url,
+//                            campaign_url, button_text, recipient_mode, selected_user_ids,
+//                            manual_emails, manual_consent_confirmed, use_resend_broadcast,
+//                            resend_audience_id, resend_broadcast_id, status, scheduled_at,
+//                            sent_at, started_at, completed_at, confirmation_required,
+//                            confirmed_at, confirmed_by, last_error, stats, created_by_id,
+//                            created_by_email, created_at, updated_at)
+//   - email_jobs            (job_key, job_type, user_id, campaign_id, scheduled_for,
+//                            status, attempts, max_attempts, locked_until, last_error,
+//                            processed_at, created_at, updated_at)
+//   - email_suppression_list (email, reason, source, user_id, created_at, updated_at)
+//   - email_webhook_events  (provider, svix_id, event_type, resend_email_id, received_at)
 //
 // =============================================================================
 
@@ -316,6 +341,30 @@ service cloud.firestore {
     }
 
     match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Email Automation Collections (Strictly Backend Service-Account Only)
+    // =========================================================================
+
+    match /email_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /email_campaigns/{campaignId} {
+      allow read, write: if false;
+    }
+
+    match /email_jobs/{jobId} {
+      allow read, write: if false;
+    }
+
+    match /email_suppression_list/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /email_webhook_events/{eventId} {
       allow read, write: if false;
     }
 

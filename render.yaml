@@ -56,3 +56,33 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: EMAIL_CRON_SECRET
+        generateValue: true
+      - key: EMAIL_MARKETING_FROM
+        value: updates@hysolutions.co.in
+      - key: EMAIL_MARKETING_FROM_NAME
+        value: HY Solutions
+      - key: RESEND_AUDIENCE_ID
+        value: 145cdeb4-013a-42d5-bd48-a47cb3251e74
+      - key: RESEND_TEMPLATE_HY_WELCOME_VERIFIED
+        value: 3c205136-4cc0-4cd5-9625-42372d7641c1
+      - key: RESEND_TEMPLATE_HY_FOLLOWUP_01
+        value: cfcb6b21-fad1-4d1e-96f4-b63fe193b957
+      - key: RESEND_TEMPLATE_HY_FOLLOWUP_02
+        value: 628e68ce-6ea1-47da-b252-8fa746f25620
+      - key: RESEND_TEMPLATE_HY_PROMOTION
+        value: b361c1f6-2dee-4a4c-92bc-c3bb88898453
+      - key: RESEND_TEMPLATE_HY_SERVICE_ANNOUNCEMENT
+        value: 01b364ca-5824-4da1-97d1-a17df6f9e2b3
+      - key: RESEND_TEMPLATE_HY_PASSWORD_CHANGED
+        value: 1e25c02d-3d64-4e11-9416-58d2b42ff981
+      - key: ENABLE_EMAIL_SCHEDULER_LOOP
+        value: "true"
+      - key: EMAIL_SCHEDULER_INTERVAL_SECONDS
+        value: "60"
+      - key: EMAIL_CAMPAIGN_DAILY_LIMIT
+        value: "500"
+      - key: EMAIL_CAMPAIGN_MAX_RECIPIENTS
+        value: "250"

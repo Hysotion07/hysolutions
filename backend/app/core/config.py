@@ -73,12 +73,38 @@ class Settings(BaseSettings):
     email_from_name: str = "HY Solution"
     welcome_email_from: str = "welcome@hysolutions.co.in"
     welcome_email_from_name: str = "HY Solutions"
+    email_marketing_from: str = "updates@hysolutions.co.in"
+    email_marketing_from_name: str = "HY Solutions"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_use_tls: bool = True
     resend_api_key: str = ""
+    resend_webhook_secret: str = ""
+    resend_audience_id: str = ""
+    resend_template_hy_welcome_verified: str = ""
+    resend_template_hy_followup_01: str = ""
+    resend_template_hy_followup_02: str = ""
+    resend_template_hy_promotion: str = ""
+    resend_template_hy_service_announcement: str = ""
+    resend_template_hy_password_changed: str = ""
+
+    # Email Automation, Scheduler & Campaign Safeguards
+    email_cron_secret: str = ""
+    enable_email_scheduler_loop: bool = False
+    email_scheduler_interval_seconds: int = 60
+    email_followup_day1_delay_hours: int = 72
+    email_followup_day2_delay_hours: int = 168
+    email_campaign_daily_limit: int = 500
+    email_campaign_max_recipients: int = 250
+    email_campaign_batch_size: int = 25
+    email_campaign_rate_per_minute: int = 60
+    email_campaign_rate_limit_requests: int = 10
+    email_campaign_rate_limit_window_seconds: int = 60
+    email_test_rate_limit_requests: int = 10
+    email_test_rate_limit_window_seconds: int = 300
+    email_webhook_tolerance_seconds: int = 300
 
     # Business defaults
     default_currency: str = "INR"
