@@ -645,3 +645,112 @@ async def test_account_system_avatar_verification_sessions_and_deletion(test_ctx
         assert rev_all.status_code == 200
         assert (await client.get("/api/v1/auth/me", headers=a_h)).status_code == 401
         assert len(captured_alerts) >= 2
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_user_guards_and_cleanup(test_ctx):
+    from bson import ObjectId
+
+    client, db = test_ctx
+    super_admin = await _create_staff_user(db, "owner@hysolutions.co.in", "super_admin")
+    await _create_staff_user(db, "helper@hysolutions.co.in", "support_staff")
+    super_id = str(super_admin["_id"])
+
+    # Custom staff role with users:write (but not super_admin)
+    await db.roles.insert_one(
+        {
+            "slug": "user_admin",
+            "name": "User Admin",
+            "description": "Manages regular users",
+            "is_system": False,
+            "is_staff": True,
+            "permissions": ["users:read", "users:write"],
+            "created_at": utc_now(),
+            "updated_at": utc_now(),
+        }
+    )
+    user_admin = await _create_staff_user(db, "useradmin@hysolutions.co.in", "user_admin")
+
+    super_h = _auth((await _login(client, "owner@hysolutions.co.in", "AdminPass123"))["access_token"])
+    support_h = _auth((await _login(client, "helper@hysolutions.co.in", "AdminPass123"))["access_token"])
+    user_admin_h = _auth((await _login(client, "useradmin@hysolutions.co.in", "AdminPass123"))["access_token"])
+
+    # Register target customer with active session, pending tokens, deletion request, and pending email job
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Delete Me", "email": "deleteme@example.com", "password": "Password123"},
+    )
+    assert reg.status_code == 201, reg.text
+    target_tokens = reg.json()
+    target_id = target_tokens["user"]["id"]
+    target_h = _auth(target_tokens["access_token"])
+
+    await client.post(
+        "/api/v1/auth/account-deletion-request",
+        headers=target_h,
+        json={"current_password": "Password123", "reason": "Closing account"},
+    )
+    await db.password_reset_tokens.insert_one(
+        {
+            "user_id": target_id,
+            "token_hash": "dummy_reset_hash",
+            "used": False,
+            "expires_at": utc_now(),
+            "created_at": utc_now(),
+        }
+    )
+    await db.email_jobs.insert_one(
+        {
+            "job_key": f"followup-1-{target_id}",
+            "user_id": target_id,
+            "status": "pending",
+            "created_at": utc_now(),
+            "updated_at": utc_now(),
+        }
+    )
+
+    # Customer & staff without users:write are rejected
+    assert (await client.delete(f"/api/v1/users/{target_id}", headers=target_h)).status_code == 403
+    assert (await client.delete(f"/api/v1/users/{target_id}", headers=support_h)).status_code == 403
+
+    # Self-delete rejected
+    assert (await client.delete(f"/api/v1/users/{super_id}", headers=super_h)).status_code == 400
+
+    # Non-super-admin with users:write cannot delete super_admin or themselves
+    assert (await client.delete(f"/api/v1/users/{super_id}", headers=user_admin_h)).status_code == 403
+    assert (await client.delete(f"/api/v1/users/{str(user_admin['_id'])}", headers=user_admin_h)).status_code == 400
+
+    # Missing user returns 404
+    assert (await client.delete(f"/api/v1/users/{ObjectId()}", headers=super_h)).status_code == 404
+
+    # Valid delete succeeds (204) and cleans up auth/token/job/request state
+    del_r = await client.delete(f"/api/v1/users/{target_id}", headers=super_h)
+    assert del_r.status_code == 204, del_r.text
+
+    # User is gone and cannot use old access/refresh tokens or log in
+    assert await db.users.find_one({"_id": ObjectId(target_id)}) is None
+    assert (await client.get("/api/v1/auth/me", headers=target_h)).status_code == 401
+    assert (await client.post("/api/v1/auth/refresh", json={"refresh_token": target_tokens["refresh_token"]})).status_code == 401
+    assert (await client.post("/api/v1/auth/login", json={"email": "deleteme@example.com", "password": "Password123"})).status_code == 401
+
+    # Related tokens, jobs, and pending deletion request updated; audit log written
+    assert await db.refresh_tokens.count_documents({"user_id": target_id, "revoked": False}) == 0
+    assert await db.email_verification_tokens.count_documents({"user_id": target_id, "used": False}) == 0
+    assert await db.password_reset_tokens.count_documents({"user_id": target_id, "used": False}) == 0
+    job_doc = await db.email_jobs.find_one({"user_id": target_id})
+    assert job_doc["status"] == "cancelled"
+    assert job_doc["last_error"] == "user_deleted"
+    req_doc = await db.account_deletion_requests.find_one({"user_id": target_id})
+    assert req_doc["status"] == "completed"
+    audit_doc = await db.audit_logs.find_one({"action": "user.delete", "resource_id": target_id})
+    assert audit_doc is not None
+    assert audit_doc["metadata"]["deleted_email"] == "deleteme@example.com"
+    assert audit_doc["metadata"]["had_deletion_request"] is True
+
+    # Deleting a non-last super_admin works; deleting the last remaining super_admin is blocked
+    second_sa = await _create_staff_user(db, "owner2@hysolutions.co.in", "super_admin")
+    second_sa_h = _auth((await _login(client, "owner2@hysolutions.co.in", "AdminPass123"))["access_token"])
+    assert (await client.delete(f"/api/v1/users/{str(second_sa['_id'])}", headers=super_h)).status_code == 204
+    assert await db.users.count_documents({"role": "super_admin"}) == 1
+    assert (await client.delete(f"/api/v1/users/{super_id}", headers=super_h)).status_code == 400
+    assert (await client.get("/api/v1/auth/me", headers=second_sa_h)).status_code == 401

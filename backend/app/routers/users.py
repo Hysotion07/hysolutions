@@ -9,6 +9,7 @@ from app.db.mongo import get_db
 from app.db.utils import build_pagination_meta, parse_object_id, safe_regex, serialize_doc, serialize_list, slugify
 from app.schemas.common import AdminUserCreateRequest, AdminUserUpdateRequest, RoleUpsertRequest
 from app.services.audit import write_audit_log
+from app.services.email_automation import cancel_pending_followups
 
 router = APIRouter(prefix="/api/v1", tags=["Users & RBAC"])
 
@@ -267,3 +268,65 @@ async def update_user(
         **get_request_meta(request),
     )
     return serialize_doc(updated) or {}
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(
+    user_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("users:write")),
+) -> None:
+    db = get_db()
+    oid = parse_object_id(user_id, "user")
+    existing = await db.users.find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    target_id = str(existing["_id"])
+    target_role = str(existing.get("role", ""))
+    target_email = str(existing.get("email", ""))
+
+    if target_id == actor.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot delete your own account.")
+
+    if target_role == "super_admin":
+        if actor.role != "super_admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Admin can delete a Super Admin account.",
+            )
+        if await db.users.count_documents({"role": "super_admin"}) <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot delete the last remaining Super Admin account.",
+            )
+
+    now = utc_now()
+    had_deletion_request = bool(existing.get("deletion_requested_at"))
+
+    await cancel_pending_followups(db, user_id=target_id, reason="user_deleted")
+    await db.refresh_tokens.update_many({"user_id": target_id}, {"$set": {"revoked": True}})
+    await db.email_verification_tokens.update_many({"user_id": target_id, "used": False}, {"$set": {"used": True}})
+    await db.password_reset_tokens.update_many({"user_id": target_id, "used": False}, {"$set": {"used": True}})
+    await db.account_deletion_requests.update_many(
+        {"user_id": target_id, "status": "pending"},
+        {"$set": {"status": "completed", "processed_by": actor.id, "processed_at": now, "updated_at": now}},
+    )
+
+    await db.users.delete_one({"_id": oid})
+    await write_audit_log(
+        db,
+        action="user.delete",
+        resource_type="user",
+        resource_id=target_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Deleted user {target_email} (role '{target_role}')",
+        metadata={
+            "deleted_email": target_email,
+            "deleted_role": target_role,
+            "had_deletion_request": had_deletion_request,
+        },
+        **get_request_meta(request),
+    )

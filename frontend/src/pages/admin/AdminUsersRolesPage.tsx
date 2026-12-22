@@ -10,7 +10,7 @@ import { formatDate, humanizeStatus } from '../../lib/format';
 import type { PaginationMeta, PermissionItem, RoleDefinition, User } from '../../types';
 
 export function AdminUsersPage() {
-  const { can } = useAuth();
+  const { user: currentUser, can } = useAuth();
   const { showToast } = useToast();
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
@@ -22,6 +22,8 @@ export function AdminUsersPage() {
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ full_name: '', email: '', password: '', role: 'customer', phone: '', company_name: '', is_active: true });
 
   const load = useCallback(async () => {
@@ -84,6 +86,32 @@ export function AdminUsersPage() {
     }
   };
 
+  const canDeleteUser = (u: User) => {
+    if (!can('users:write')) return false;
+    if (u.id === currentUser?.id) return false;
+    if (u.role === 'super_admin' && currentUser?.role !== 'super_admin') return false;
+    return true;
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await apiRequest(`/api/v1/users/${deleteTarget.id}`, { method: 'DELETE' });
+      showToast(`Deleted user ${deleteTarget.email}.`, 'success');
+      setDeleteTarget(null);
+      if (users.length === 1 && page > 1) {
+        setPage((prev) => prev - 1);
+      } else {
+        void load();
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div>
       <SeoHead title="Users & Staff" noIndex />
@@ -134,11 +162,37 @@ export function AdminUsersPage() {
                     </td>
                     <td>{u.email}</td>
                     <td><span className="chip chip-primary">{humanizeStatus(u.role)}</span></td>
-                    <td><StatusChip status={u.is_active ? 'active' : 'inactive'} /></td>
+                    <td>
+                      <div className="flex items-center gap-1 wrap">
+                        <StatusChip status={u.is_active ? 'active' : 'inactive'} />
+                        {u.deletion_requested_at && (
+                          <span className="chip chip-warning" title={`Deletion requested on ${formatDate(u.deletion_requested_at)}`}>
+                            Deletion Requested
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td>{formatDate(u.created_at)}</td>
                     <td>
                       {can('users:write') && (
-                        <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(u)}>Edit</button>
+                        <div className="flex gap-2">
+                          <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(u)}>Edit</button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={!canDeleteUser(u)}
+                            title={
+                              u.id === currentUser?.id
+                                ? 'You cannot delete your own account'
+                                : u.role === 'super_admin' && currentUser?.role !== 'super_admin'
+                                  ? 'Only Super Admin can delete a Super Admin account'
+                                  : `Delete ${u.email}`
+                            }
+                            onClick={() => setDeleteTarget(u)}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -202,6 +256,41 @@ export function AdminUsersPage() {
             <button type="submit" className="btn btn-filled">Save User</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        title="Delete User Account"
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+      >
+        {deleteTarget && (
+          <div>
+            <div className="alert-banner error mb-4">
+              <Icon name="warning" />
+              <span>
+                Permanently delete <strong>{deleteTarget.full_name}</strong> ({deleteTarget.email})?
+              </span>
+            </div>
+            <p className="text-sm text-muted">
+              This removes the user account, revokes all active sessions, invalidates pending reset/verification links,
+              and cancels pending follow-up emails. Existing invoices, payments, projects, and audit logs are retained.
+            </p>
+            {deleteTarget.deletion_requested_at && (
+              <p className="text-sm text-muted">
+                Note: This user submitted an account deletion request on <strong>{formatDate(deleteTarget.deletion_requested_at)}</strong>.
+                It will be marked as completed.
+              </p>
+            )}
+            <div className="flex gap-2 justify-end mt-4">
+              <button type="button" className="btn btn-outlined" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void handleDelete()}>
+                {deleting ? 'Deleting...' : 'Delete User'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

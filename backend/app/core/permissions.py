@@ -6,7 +6,7 @@ from typing import Final
 ALL_PERMISSIONS: Final[list[dict[str, str]]] = [
     {"key": "dashboard:read", "module": "Dashboard", "label": "View dashboard analytics"},
     {"key": "users:read", "module": "Users", "label": "View users and staff"},
-    {"key": "users:write", "module": "Users", "label": "Create and update users and staff"},
+    {"key": "users:write", "module": "Users", "label": "Create, update, and delete users and staff"},
     {"key": "roles:read", "module": "Roles", "label": "View roles and permissions"},
     {"key": "roles:write", "module": "Roles", "label": "Manage roles and permissions"},
     {"key": "services:write", "module": "Services", "label": "Manage services catalog"},
