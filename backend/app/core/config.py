@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "staging", "production", "test"] = "development"
     api_prefix: str = "/api/v1"
     enable_api_docs: bool = False
+    public_bundle_cache_ttl_seconds: int = 300
     public_site_url: str = "https://hysolutions.co.in"
     backend_public_url: str = "http://localhost:8000"
 

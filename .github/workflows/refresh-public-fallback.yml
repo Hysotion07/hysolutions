@@ -1,0 +1,73 @@
+name: Refresh Public Marketing Snapshot
+
+on:
+  schedule:
+    # Weekly on Monday at 03:00 UTC (08:30 IST)
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-public-fallback
+  cancel-in-progress: false
+
+jobs:
+  refresh-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Refresh publicFallback.ts from public API
+        working-directory: frontend
+        run: node scripts/refresh-public-fallback.mjs
+
+      - name: Check if marketing content changed (ignore date comment)
+        id: changes
+        run: |
+          if git diff --quiet -I '^// Published marketing snapshot ' -- frontend/src/data/publicFallback.ts; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            git checkout -- frontend/src/data/publicFallback.ts
+            echo "No marketing content changes detected."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Marketing content changes detected."
+          fi
+
+      - name: Verify frontend build with refreshed snapshot
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          node scripts/check-public-build.mjs
+
+      - name: Push branch and open or update PR
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="chore/refresh-public-fallback"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add frontend/src/data/publicFallback.ts
+          git commit -m "chore: refresh public marketing snapshot"
+          git push --force-with-lease origin "$BRANCH"
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            echo "Updated existing pull request for $BRANCH."
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore: refresh public marketing snapshot" \
+              --body "Automated refresh of \`frontend/src/data/publicFallback.ts\` from \`/api/v1/public/site-bundle\` (marketing copy and active service introductions only; no pricing or private data)."
+          fi

@@ -25,6 +25,7 @@ from app.db.bootstrap import bootstrap_system_defaults
 from app.db.indexes import ensure_indexes
 from app.db.mongo import set_database_override
 from app.main import create_app
+from app.routers.catalog import invalidate_public_site_bundle_cache
 
 
 @pytest_asyncio.fixture
@@ -34,6 +35,7 @@ async def test_ctx(tmp_path):
     os.environ["PUBLIC_UPLOAD_DIR"] = str(tmp_path / "public_uploads")
     get_settings.cache_clear()
     rate_limiter.reset()
+    invalidate_public_site_bundle_cache()
 
     mock_client = AsyncMongoMockClient()
     mock_db = mock_client["hy_solution_test"]
@@ -47,4 +49,5 @@ async def test_ctx(tmp_path):
         yield client, mock_db
 
     mock_client.close()
+    invalidate_public_site_bundle_cache()
     get_settings.cache_clear()

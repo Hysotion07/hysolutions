@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from app.core.config import get_settings
 from app.core.deps import AuthenticatedUser, get_optional_user, get_request_meta, require_permission
 from app.core.security import utc_now
 from app.db.mongo import get_db
@@ -31,10 +35,47 @@ ALLOWED_SITE_KEYS = {
 
 # -------------------- PUBLIC SITE BUNDLE --------------------
 
+_bundle_cache_lock = asyncio.Lock()
+_bundle_cache_body: bytes | None = None
+_bundle_cache_etag: str | None = None
+_bundle_cache_expires_at: float = 0.0
+_bundle_cache_version: int = 0
 
-@router.get("/public/site-bundle")
-async def get_public_site_bundle() -> dict[str, object]:
-    """Return public website configuration, featured services, portfolio, packages, blogs, and testimonials in one call."""
+
+def invalidate_public_site_bundle_cache() -> None:
+    """Clear the cached public site bundle so the next read fetches fresh CMS data."""
+    global _bundle_cache_body, _bundle_cache_etag, _bundle_cache_expires_at, _bundle_cache_version
+    _bundle_cache_version += 1
+    _bundle_cache_body = None
+    _bundle_cache_etag = None
+    _bundle_cache_expires_at = 0.0
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for raw_tag in if_none_match.split(","):
+        tag = raw_tag.strip()
+        if tag == "*" or tag.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+def _bundle_headers(etag: str, cache_status: str, ttl_seconds: int) -> dict[str, str]:
+    cache_control = (
+        "public, max-age=60, stale-while-revalidate=300"
+        if ttl_seconds > 0
+        else "no-cache"
+    )
+    return {
+        "Cache-Control": cache_control,
+        "ETag": etag,
+        "X-Site-Bundle-Cache": cache_status,
+    }
+
+
+async def _fetch_public_site_bundle_bytes() -> tuple[bytes, str]:
     db = get_db()
     site_docs, services, packages, portfolio, testimonials, blogs = await asyncio.gather(
         db.site_content.find({"key": {"$in": list(ALLOWED_SITE_KEYS)}}).to_list(length=20),
@@ -45,7 +86,7 @@ async def get_public_site_bundle() -> dict[str, object]:
         db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=6),
     )
     content = {d["key"]: d.get("data", {}) for d in site_docs}
-    return {
+    payload = {
         "site_content": content,
         "services": serialize_list(services),
         "packages": serialize_list(packages),
@@ -53,6 +94,47 @@ async def get_public_site_bundle() -> dict[str, object]:
         "testimonials": serialize_list(testimonials),
         "blogs": serialize_list(blogs),
     }
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+    etag = f'"{hashlib.sha256(body).hexdigest()[:24]}"'
+    return body, etag
+
+
+@router.get("/public/site-bundle")
+async def get_public_site_bundle(request: Request) -> Response:
+    """Return public website configuration, featured services, portfolio, packages, blogs, and testimonials in one call."""
+    global _bundle_cache_body, _bundle_cache_etag, _bundle_cache_expires_at
+    ttl = max(0, get_settings().public_bundle_cache_ttl_seconds)
+    if_none_match = request.headers.get("if-none-match")
+
+    if ttl > 0:
+        now = time.monotonic()
+        if _bundle_cache_body is not None and _bundle_cache_etag is not None and now < _bundle_cache_expires_at:
+            headers = _bundle_headers(_bundle_cache_etag, "HIT", ttl)
+            if _etag_matches(if_none_match, _bundle_cache_etag):
+                return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+            return Response(content=_bundle_cache_body, media_type="application/json", headers=headers)
+
+        async with _bundle_cache_lock:
+            now = time.monotonic()
+            if _bundle_cache_body is not None and _bundle_cache_etag is not None and now < _bundle_cache_expires_at:
+                headers = _bundle_headers(_bundle_cache_etag, "HIT", ttl)
+                if _etag_matches(if_none_match, _bundle_cache_etag):
+                    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+                return Response(content=_bundle_cache_body, media_type="application/json", headers=headers)
+
+            version_before = _bundle_cache_version
+            body, etag = await _fetch_public_site_bundle_bytes()
+            if _bundle_cache_version == version_before:
+                _bundle_cache_body = body
+                _bundle_cache_etag = etag
+                _bundle_cache_expires_at = time.monotonic() + ttl
+    else:
+        body, etag = await _fetch_public_site_bundle_bytes()
+
+    headers = _bundle_headers(etag, "MISS", ttl)
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 @router.get("/site-content/{key}")
@@ -91,6 +173,7 @@ async def update_site_content(
         {"$set": {"key": key, "data": payload.data, "updated_at": now, "updated_by": actor.email}},
         upsert=True,
     )
+    invalidate_public_site_bundle_cache()
     updated = await db.site_content.find_one({"key": key})
     await write_audit_log(
         db,
@@ -120,6 +203,7 @@ async def update_seo_settings(
         {"$set": {"key": "seo_settings", "data": payload.data, "updated_at": now, "updated_by": actor.email}},
         upsert=True,
     )
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="seo.update",
@@ -148,6 +232,7 @@ async def update_business_settings(
         {"$set": {"key": "business_settings", "data": payload.data, "updated_at": now, "updated_by": actor.email}},
         upsert=True,
     )
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="settings.business_update",
@@ -220,6 +305,7 @@ async def create_service(
     doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
     res = await db.services.insert_one(doc)
     doc["_id"] = res.inserted_id
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="service.create",
@@ -252,6 +338,7 @@ async def update_service(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Service slug '{slug}' is already used.")
     updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
     await db.services.update_one({"_id": oid}, {"$set": updates})
+    invalidate_public_site_bundle_cache()
     updated = await db.services.find_one({"_id": oid})
     await write_audit_log(
         db,
@@ -278,6 +365,7 @@ async def delete_service(
     res = await db.services.delete_one({"_id": oid})
     if res.deleted_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found.")
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="service.delete",
@@ -316,6 +404,7 @@ async def create_package(
     doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
     res = await db.packages.insert_one(doc)
     doc["_id"] = res.inserted_id
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="package.create",
@@ -346,6 +435,7 @@ async def update_package(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Package slug already in use.")
     updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
     await db.packages.update_one({"_id": oid}, {"$set": updates})
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="package.update",
@@ -370,6 +460,7 @@ async def delete_package(
     res = await db.packages.delete_one({"_id": parse_object_id(package_id, "package")})
     if res.deleted_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Package not found.")
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="package.delete",
@@ -433,6 +524,7 @@ async def create_portfolio_item(
     doc = {**payload.model_dump(), "slug": slug, "created_at": now, "updated_at": now}
     res = await db.portfolio.insert_one(doc)
     doc["_id"] = res.inserted_id
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="portfolio.create",
@@ -463,6 +555,7 @@ async def update_portfolio_item(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Portfolio slug already in use.")
     updates = {**payload.model_dump(), "slug": slug, "updated_at": utc_now()}
     await db.portfolio.update_one({"_id": oid}, {"$set": updates})
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="portfolio.update",
@@ -487,6 +580,7 @@ async def delete_portfolio_item(
     res = await db.portfolio.delete_one({"_id": parse_object_id(item_id, "portfolio item")})
     if res.deleted_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio item not found.")
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="portfolio.delete",
@@ -560,6 +654,7 @@ async def create_blog(
     }
     res = await db.blogs.insert_one(doc)
     doc["_id"] = res.inserted_id
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="blog.create",
@@ -595,6 +690,7 @@ async def update_blog(
         published_at = now
     updates = {**payload.model_dump(), "slug": slug, "published_at": published_at, "updated_at": now}
     await db.blogs.update_one({"_id": oid}, {"$set": updates})
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="blog.update",
@@ -619,6 +715,7 @@ async def delete_blog(
     res = await db.blogs.delete_one({"_id": parse_object_id(blog_id, "blog")})
     if res.deleted_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found.")
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="blog.delete",
@@ -654,6 +751,7 @@ async def create_testimonial(
     doc = {**payload.model_dump(), "created_at": now, "updated_at": now}
     res = await db.testimonials.insert_one(doc)
     doc["_id"] = res.inserted_id
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="testimonial.create",
@@ -681,6 +779,7 @@ async def update_testimonial(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Testimonial not found.")
     updates = {**payload.model_dump(), "updated_at": utc_now()}
     await db.testimonials.update_one({"_id": oid}, {"$set": updates})
+    invalidate_public_site_bundle_cache()
     return serialize_doc(await db.testimonials.find_one({"_id": oid})) or {}
 
 
@@ -694,6 +793,7 @@ async def delete_testimonial(
     res = await db.testimonials.delete_one({"_id": parse_object_id(testimonial_id, "testimonial")})
     if res.deleted_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Testimonial not found.")
+    invalidate_public_site_bundle_cache()
     await write_audit_log(
         db,
         action="testimonial.delete",
