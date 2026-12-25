@@ -74,7 +74,7 @@ export function UnsubscribePage() {
           }}
         >
           <span style={{ background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', display: 'inline-flex' }}>
-            <img src="/hy-solutions-logo.png" alt="HY Solutions" style={{ height: 28, width: 'auto', display: 'block' }} />
+            <img src="/hy-solutions-logo.webp" alt="HY Solutions" style={{ height: 28, width: 'auto', display: 'block' }} />
           </span>
         </div>
 

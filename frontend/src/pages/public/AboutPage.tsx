@@ -6,8 +6,7 @@ import { LoadingState } from '../../components/ui/States';
 import { useSite } from '../../context/SiteContext';
 
 export function AboutPage() {
-  const { bundle, loading } = useSite();
-  if (loading) return <div className="container section"><LoadingState /></div>;
+  const { bundle } = useSite();
 
   const about = bundle?.site_content?.about_content || {};
   const business = bundle?.site_content?.business_settings || {};

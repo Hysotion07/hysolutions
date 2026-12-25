@@ -12,9 +12,6 @@ export function ServicesPage() {
   const { bundle, loading, error, reloadSite } = useSite();
   const [category, setCategory] = useState('All');
 
-  if (loading) return <div className="container section"><LoadingState /></div>;
-  if (error) return <div className="container section"><ErrorState message={error} onRetry={reloadSite} /></div>;
-
   const services = bundle?.services || [];
   const categories = ['All', ...Array.from(new Set(services.map((s) => s.category)))];
   const filtered = category === 'All' ? services : services.filter((s) => s.category === category);
@@ -39,7 +36,7 @@ export function ServicesPage() {
       )}
 
       {filtered.length === 0 ? (
-        <EmptyState icon="apps" title="No services published yet" description="Services configured in Admin Dashboard will appear here automatically." />
+        <EmptyState icon="apps" title="No services published yet" description="Contact our team to discuss engineering capabilities and project requirements." />
       ) : (
         <div className="grid grid-3">
           {filtered.map((svc, idx) => (

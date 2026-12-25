@@ -64,7 +64,7 @@
   --md-elevation-3: 0 18px 42px rgba(16, 28, 53, 0.13), 0 4px 12px rgba(16, 28, 53, 0.06);
 
   /* Typography */
-  --md-font-family: 'Inter', 'Roboto', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --md-font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --md-display-size: clamp(2.25rem, 4.4vw, 3.6rem);
   --md-headline-size: clamp(1.65rem, 2.7vw, 2.25rem);
   --md-title-lg: 1.375rem;

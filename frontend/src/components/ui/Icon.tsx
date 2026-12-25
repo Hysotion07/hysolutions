@@ -1,4 +1,5 @@
 import React from 'react';
+import { availableIcons } from '../../data/availableIcons';
 
 interface IconProps {
   name: string;
@@ -14,13 +15,13 @@ export function Icon({ name, size = 20, className = '', filled = false, label }:
       className={`material-symbols-rounded ${className}`}
       style={{
         fontSize: `${size}px`,
-        fontVariationSettings: `'FILL' ${filled ? 1 : 0}, 'wght' 450, 'GRAD' 0, 'opsz' 24`,
+        fontVariationSettings: `'FILL' ${filled ? 1 : 0}`,
       }}
       aria-hidden={label ? undefined : true}
       aria-label={label}
       role={label ? 'img' : undefined}
     >
-      {name}
+      {availableIcons.has(name) ? name : 'apps'}
     </span>
   );
 }

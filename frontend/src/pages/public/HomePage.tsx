@@ -2,29 +2,20 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { SeoHead } from '../../components/ui/SeoHead';
-import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
+import { EmptyState } from '../../components/ui/States';
 import { useSite } from '../../context/SiteContext';
 import { resolveMediaUrl } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 
-export function HomePage() {
-  const { bundle, loading, error, reloadSite } = useSite();
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
+function publicCta(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return fallback;
+  if (/^\/(admin|portal)(?:[/?#]|$)/i.test(value) || value.includes('\\')) return fallback;
+  return value;
+}
 
-  if (loading) {
-    return (
-      <div className="container section">
-        <LoadingState label="Loading HY Solution platform..." />
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="container section">
-        <ErrorState message={error} onRetry={reloadSite} />
-      </div>
-    );
-  }
+export function HomePage() {
+  const { bundle } = useSite();
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const home = bundle?.site_content?.home_content || {};
   const hero = home.hero || {};
@@ -38,7 +29,7 @@ export function HomePage() {
   const metrics: Array<any> = hero.metrics || [];
 
   return (
-    <div className="animate-in">
+    <div className="home-page">
       <SeoHead />
 
       {/* HERO */}
@@ -63,11 +54,11 @@ export function HomePage() {
                 'We design, engineer, and scale modern web platforms, mobile apps, cloud backends, and integrated business portals.'}
             </p>
             <div className="flex gap-3 wrap mt-6">
-              <Link to={hero.primary_cta_href || '/contact'} className="btn btn-gradient btn-lg">
+              <Link to={publicCta(hero.primary_cta_href, '/contact')} className="btn btn-gradient btn-lg">
                 {hero.primary_cta_label || 'Start a Project'}
                 <Icon name="arrow_forward" size={18} />
               </Link>
-              <Link to={hero.secondary_cta_href || '/services'} className="btn btn-outlined btn-lg">
+              <Link to={publicCta(hero.secondary_cta_href, '/services')} className="btn btn-outlined btn-lg">
                 {hero.secondary_cta_label || 'Explore Services'}
               </Link>
             </div>
@@ -86,7 +77,7 @@ export function HomePage() {
           <div className="hero-visual-card" aria-label="Platform delivery lifecycle">
             <div className="flex items-center justify-between mb-4">
               <span className="font-bold">Unified Delivery Workflow</span>
-              <span className="chip chip-primary">HY 2.0</span>
+              <span className="chip chip-primary">HY 2.1</span>
             </div>
             {[
               { icon: 'forum', title: 'Enquiry & Scope Review', sub: 'Structured intake & engineering review' },
@@ -115,7 +106,7 @@ export function HomePage() {
             <div>
               <div className="eyebrow">Capabilities</div>
               <h2>Digital Services Engineered to Scale</h2>
-              <p className="mb-0">Manageable dynamically from the Admin Dashboard and linked directly to quotations and project delivery.</p>
+              <p className="mb-0">From first concept to launch, our engineering services connect design, development and dependable ongoing support.</p>
             </div>
             <Link to="/services" className="btn btn-tonal">
               All Services
@@ -127,7 +118,7 @@ export function HomePage() {
             <EmptyState
               icon="apps"
               title="Services catalog is being configured"
-              description="Administrators can publish services from Admin Dashboard → Services, or run the starter content seed script."
+              description="Talk to our team to discuss the right approach for your project."
             />
           ) : (
             <div className="grid grid-3">
@@ -301,7 +292,7 @@ export function HomePage() {
               <p>{cta.subtitle || 'Tell us about your project goals and receive a structured quotation, milestone plan, and timeline.'}</p>
             </div>
             <div className="flex gap-3 wrap">
-              <Link to={cta.button_href || '/contact'} className="btn btn-lg" style={{ background: '#ffffff', color: '#101C35' }}>
+              <Link to={publicCta(cta.button_href, '/contact')} className="btn btn-lg" style={{ background: '#ffffff', color: '#101C35' }}>
                 {cta.button_label || 'Request a Quotation'}
               </Link>
               <Link to="/register" className="btn btn-lg" style={{ borderColor: 'rgba(255,255,255,0.55)', color: '#ffffff' }}>

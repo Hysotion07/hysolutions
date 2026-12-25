@@ -11,7 +11,7 @@ services:
       - key: APP_ENV
         value: production
       - key: ENABLE_API_DOCS
-        value: "true"
+        value: "false"
       - key: PUBLIC_SITE_URL
         value: https://hysolutions.co.in
       - key: BACKEND_PUBLIC_URL

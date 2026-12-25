@@ -24,7 +24,7 @@ export function PricingPage() {
       </div>
 
       {packages.length === 0 ? (
-        <EmptyState icon="sell" title="Pricing packages are being configured" description="Administrators can add packages from Admin Dashboard → Pricing & Packages." />
+        <EmptyState icon="sell" title="Pricing packages are being configured" description="Contact our team for a tailored quotation." />
       ) : (
         <div className="grid grid-3">
           {packages.map((pkg) => (

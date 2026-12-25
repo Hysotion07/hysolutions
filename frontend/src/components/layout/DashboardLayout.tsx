@@ -69,7 +69,7 @@ export function DashboardLayout({
         <div className="flex items-center justify-between mb-4" style={{ padding: '4px 8px' }}>
           <Link to="/" className="brand-mark">
             <span className="brand-logo-box">
-              <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+              <img src="/hy-solutions-mark.webp" alt="" width={34} height={34} />
             </span>
             <div>
               <div style={{ fontSize: '0.98rem', lineHeight: 1.1 }}>HY Solutions</div>

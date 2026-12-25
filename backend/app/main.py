@@ -68,7 +68,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="Shared REST API for HY Solution 2.0 public website, admin dashboard, and customer portal.",
+        description="Shared REST API for HY Solution 2.1 public website, admin dashboard, and customer portal.",
         docs_url=docs_url,
         redoc_url=redoc_url,
         openapi_url=openapi_url,

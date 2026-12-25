@@ -1,0 +1,11 @@
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+const dir = resolve('dist');
+const html = readFileSync(resolve(dir, 'index.html'), 'utf8');
+const initial = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"\s]+\.js)"/g), match => match[1]);
+assert(initial.length, 'Build the frontend first');
+assert(!initial.some(name => /AdminRoutes|PortalRoutes|charts/i.test(name)), 'Private/dashboard code should not preload on public pages');
+const size = initial.reduce((total, name) => total + statSync(resolve(dir, name.slice(1))).size, 0);
+assert(size < 400_000, `Initial JavaScript budget exceeded: ${size} bytes`);
+console.log(`PASS: ${initial.length} initial JS chunks, ${size} decoded bytes, no private/dashboard preload`);

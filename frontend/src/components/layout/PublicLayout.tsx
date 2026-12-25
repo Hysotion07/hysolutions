@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSite } from '../../context/SiteContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Icon } from '../ui/Icon';
+import { LoadingState } from '../ui/States';
 import { ProfileMenu } from './ProfileMenu';
 
 const NAV_ITEMS = [
@@ -82,7 +83,7 @@ function FooterSmartLink({ href, label, className }: { href: string; label: stri
 export function PublicLayout() {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
-  const { bundle } = useSite();
+  const { bundle, stale } = useSite();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const business = bundle?.site_content?.business_settings || {};
@@ -104,7 +105,7 @@ export function PublicLayout() {
         <div className="container site-header-inner">
           <Link to="/" className="brand-mark" aria-label={`${companyName} Home`}>
             <span className="brand-logo-box">
-              <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+              <img src="/hy-solutions-mark.webp" alt="" width={34} height={34} />
             </span>
             <span>{companyName}</span>
           </Link>
@@ -165,7 +166,7 @@ export function PublicLayout() {
             <div className="flex items-center justify-between mb-4">
               <span className="brand-mark">
                 <span className="brand-logo-box">
-                  <img src="/hy-solutions-mark.png" alt="" width={34} height={34} />
+                  <img src="/hy-solutions-mark.webp" alt="" width={34} height={34} />
                 </span>
                 <span>{companyName}</span>
               </span>
@@ -221,7 +222,8 @@ export function PublicLayout() {
       )}
 
       <main id="main-content" style={{ flex: 1 }}>
-        <Outlet />
+        {stale && <div className="container" role="status"><p className="text-sm text-muted">Showing last published information. Contact us to confirm current availability and pricing.</p></div>}
+        <Suspense fallback={<div className="container section"><LoadingState label="Opening page…" /></div>}><Outlet /></Suspense>
       </main>
 
       <footer className="site-footer">
@@ -230,11 +232,11 @@ export function PublicLayout() {
             <div className="footer-brand">
               <Link to="/" className="footer-brand-link" aria-label={`${companyName} Home`}>
                 <span className="brand-logo-full-wrap">
-                  <img src="/hy-solutions-logo.png" alt={companyName} className="brand-logo-full" />
+                  <img src="/hy-solutions-logo.webp" alt={companyName} width={640} height={341} loading="lazy" decoding="async" className="brand-logo-full" />
                 </span>
               </Link>
               <p className="text-sm mb-2">{footer.summary || tagline}</p>
-              <p className="text-xs text-muted mb-0">{tagline}</p>
+              {footer.summary && footer.summary !== tagline && <p className="text-xs text-muted mb-0">{tagline}</p>}
             </div>
 
             <div className="footer-col footer-col-company">
@@ -244,6 +246,8 @@ export function PublicLayout() {
                   const label = typeof lnk?.label === 'string' ? lnk.label : '';
                   const href = typeof lnk?.href === 'string' ? lnk.href : '';
                   if (!label || !href) return null;
+                  const resolved = resolveFooterLink(href);
+                  if (resolved.kind === 'internal' && /^\/(admin|portal)(?:[/?#]|$)/i.test(resolved.href)) return null;
                   return (
                     <li key={`${href}-${idx}`}>
                       <FooterSmartLink href={href} label={label} />
