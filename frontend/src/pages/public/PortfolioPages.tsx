@@ -24,7 +24,7 @@ export function PortfolioPage() {
       <div className="section-header">
         <div className="eyebrow">Portfolio</div>
         <h1>Case Studies &amp; Delivered Platforms</h1>
-        <p>Every published case study is managed dynamically from the Admin Dashboard.</p>
+        <p>Explore how we approach practical technology challenges and deliver dependable digital products.</p>
       </div>
       {categories.length > 1 && (
         <div className="tabs-bar">
@@ -36,7 +36,7 @@ export function PortfolioPage() {
         </div>
       )}
       {filtered.length === 0 ? (
-        <EmptyState icon="work_outline" title="No portfolio case studies published yet" description="Administrators can publish project case studies from Admin Dashboard → Portfolio." />
+        <EmptyState icon="work_outline" title="No portfolio case studies published yet" description="We are preparing selected case studies. Contact us to discuss work relevant to your business." />
       ) : (
         <div className="grid grid-3">
           {filtered.map((item) => (

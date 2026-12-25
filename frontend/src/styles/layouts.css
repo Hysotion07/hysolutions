@@ -480,3 +480,16 @@
 .toolbar .select {
   max-width: 280px;
 }
+
+/* HY 2.1: customer-facing visual polish without animation libraries. */
+.hero { background-image: radial-gradient(ellipse at 80% 18%, color-mix(in srgb, var(--md-primary) 14%, transparent), transparent 55%), var(--hy-soft-glow); }
+.hero h1 { font-size: clamp(2.4rem, 5.1vw, 4.5rem); line-height: 1.07; letter-spacing: -0.045em; max-width: 15ch; }
+.hero .hero-visual-card { border-radius: 28px; box-shadow: 0 20px 70px color-mix(in srgb, var(--md-primary) 13%, transparent); }
+.hero-stage-row { border: 1px solid var(--md-outline-variant); }
+.hero-stage-row .icon-badge { flex-shrink: 0; }
+.hero .btn-gradient { min-height: 50px; }
+@media (max-width: 600px) {
+  .hero h1 { font-size: clamp(2.15rem, 9vw, 3rem); letter-spacing: -0.03em; }
+  .hero .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-visual-card { padding: 16px; }
+}

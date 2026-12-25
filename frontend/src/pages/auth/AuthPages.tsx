@@ -12,7 +12,7 @@ function AuthBrandHeader() {
   return (
     <Link to="/" className="mb-6" style={{ display: 'inline-block', textDecoration: 'none' }} aria-label="HY Solutions Home">
       <span className="brand-logo-full-wrap">
-        <img src="/hy-solutions-logo.png" alt="HY Solutions" className="brand-logo-full" style={{ height: 56 }} />
+        <img src="/hy-solutions-logo.webp" alt="HY Solutions" className="brand-logo-full" style={{ height: 56 }} />
       </span>
     </Link>
   );
@@ -61,7 +61,7 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
-      <SeoHead title="Sign In" description="Sign in to your HY Solutions customer portal or admin dashboard." />
+      <SeoHead noIndex title="Sign In" description="Sign in securely to your HY Solutions account." />
       <div className="auth-card animate-in">
         <AuthBrandHeader />
         <h1 style={{ fontSize: '1.65rem' }}>Sign In</h1>
@@ -117,7 +117,7 @@ export function RegisterPage() {
 
   return (
     <div className="auth-page">
-      <SeoHead title="Customer Registration" description="Create your HY Solutions customer portal account." />
+      <SeoHead noIndex title="Customer Registration" description="Create your HY Solutions customer portal account." />
       <div className="auth-card animate-in" style={{ maxWidth: 520 }}>
         <AuthBrandHeader />
         <h1 style={{ fontSize: '1.65rem' }}>Create Account</h1>

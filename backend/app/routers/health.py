@@ -60,8 +60,6 @@ async def robots_txt() -> str:
     return (
         "User-agent: *\n"
         "Allow: /\n"
-        "Disallow: /admin\n"
-        "Disallow: /portal\n"
         "Disallow: /api/\n"
         f"Sitemap: {base}/sitemap.xml\n"
     )

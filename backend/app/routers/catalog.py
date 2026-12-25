@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.deps import AuthenticatedUser, get_optional_user, get_request_meta, require_permission
@@ -34,13 +36,15 @@ ALLOWED_SITE_KEYS = {
 async def get_public_site_bundle() -> dict[str, object]:
     """Return public website configuration, featured services, portfolio, packages, blogs, and testimonials in one call."""
     db = get_db()
-    site_docs = await db.site_content.find().to_list(length=20)
+    site_docs, services, packages, portfolio, testimonials, blogs = await asyncio.gather(
+        db.site_content.find({"key": {"$in": list(ALLOWED_SITE_KEYS)}}).to_list(length=20),
+        db.services.find({"is_active": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=50),
+        db.packages.find({"is_active": True}).sort([("order", 1), ("price", 1)]).to_list(length=50),
+        db.portfolio.find({"is_published": True}).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=24),
+        db.testimonials.find({"is_published": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=24),
+        db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=6),
+    )
     content = {d["key"]: d.get("data", {}) for d in site_docs}
-    services = await db.services.find({"is_active": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=50)
-    packages = await db.packages.find({"is_active": True}).sort([("order", 1), ("price", 1)]).to_list(length=50)
-    portfolio = await db.portfolio.find({"is_published": True}).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=24)
-    testimonials = await db.testimonials.find({"is_published": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=24)
-    blogs = await db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=6)
     return {
         "site_content": content,
         "services": serialize_list(services),

@@ -48,7 +48,7 @@ export function BlogPage() {
       ) : error ? (
         <ErrorState message={error} />
       ) : posts.length === 0 ? (
-        <EmptyState icon="article" title="No published articles yet" description="Articles published in Admin Dashboard → Blog will appear here automatically." />
+        <EmptyState icon="article" title="No published articles yet" description="New engineering insights are on the way. Explore our services in the meantime." />
       ) : (
         <div className="grid grid-3">
           {posts.map((post) => (

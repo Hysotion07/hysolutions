@@ -1,179 +1,63 @@
-import React, { useEffect } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
-import { trackPageView } from './lib/firebase';
-import { DashboardLayout, type NavGroup } from './components/layout/DashboardLayout';
+import React, { lazy, Suspense, useEffect } from 'react';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { PublicLayout } from './components/layout/PublicLayout';
-import { NotificationsView } from './components/shared/NotificationsView';
-import { ProtectedRoute } from './components/ui/States';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/auth/AuthPages';
-import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
-import {
-  AdminBlogsPage,
-  AdminPackagesPage,
-  AdminPortfolioPage,
-  AdminServicesPage,
-  AdminTestimonialsPage,
-} from './pages/admin/AdminCatalogPages';
-import { AdminEnquiriesPage, AdminQuotationsPage } from './pages/admin/AdminEnquiriesQuotations';
-import { AdminEmailCampaignsPage } from './pages/admin/AdminEmailCampaignsPage';
-import { AdminInvoicesPage, AdminPaymentsPage, AdminRefundsPage } from './pages/admin/AdminFinancePages';
-import {
-  AdminDocumentsPage,
-  AdminProjectDetailPage,
-  AdminProjectsPage,
-  AdminTasksPage,
-} from './pages/admin/AdminProjectsPages';
-import {
-  AdminAuditLogsPage,
-  AdminBusinessSettingsPage,
-  AdminContentPage,
-  AdminSeoPage,
-} from './pages/admin/AdminSettingsPages';
-import { AdminSupportPage } from './pages/admin/AdminSupportPage';
-import { AdminRolesPage, AdminUsersPage } from './pages/admin/AdminUsersRolesPage';
-import {
-  PortalInvoicesPage,
-  PortalPaymentsPage,
-  PortalQuotationsPage,
-  PortalSupportPage,
-} from './pages/portal/PortalFinanceSupportPages';
-import { PortalAvatarPage, PortalSettingsPage } from './pages/portal/AccountPages';
-import {
-  PortalDashboardPage,
-  PortalDocumentsPage,
-  PortalProfilePage,
-  PortalProjectDetailPage,
-  PortalProjectsPage,
-} from './pages/portal/PortalPages';
-import { AboutPage } from './pages/public/AboutPage';
-import { BlogDetailPage, BlogPage } from './pages/public/BlogPages';
-import { ContactPage } from './pages/public/ContactPage';
+import { LoadingState, ProtectedRoute } from './components/ui/States';
+import { NotFoundPage } from './components/ui/NotFoundPage';
+import { useAuth } from './context/AuthContext';
 import { HomePage } from './pages/public/HomePage';
-import { PrivacyPolicyPage, RefundPolicyPage, TermsPage } from './pages/public/LegalPages';
-import { PortfolioDetailPage, PortfolioPage } from './pages/public/PortfolioPages';
-import { PricingPage } from './pages/public/PricingPage';
-import { ServiceDetailPage, ServicesPage } from './pages/public/ServicesPages';
-import { UnsubscribePage } from './pages/public/UnsubscribePage';
 
-const ADMIN_NAV_GROUPS: NavGroup[] = [
-  {
-    label: 'Overview',
-    items: [
-      { to: '/admin', label: 'Analytics', icon: 'analytics', end: true, permission: 'dashboard:read' },
-      { to: '/admin/notifications', label: 'Notifications', icon: 'notifications' },
-    ],
-  },
-  {
-    label: 'Sales & Delivery',
-    items: [
-      { to: '/admin/enquiries', label: 'Enquiries', icon: 'forum', permission: 'enquiries:read' },
-      { to: '/admin/quotations', label: 'Quotations', icon: 'request_quote', permission: 'quotations:read' },
-      { to: '/admin/projects', label: 'Projects', icon: 'workspaces', permission: 'projects:read' },
-      { to: '/admin/tasks', label: 'Tasks', icon: 'task_alt', permission: 'projects:read' },
-      { to: '/admin/documents', label: 'Documents', icon: 'folder', permission: 'documents:read' },
-      { to: '/admin/tickets', label: 'Support Tickets', icon: 'support_agent', permission: 'tickets:read' },
-    ],
-  },
-  {
-    label: 'Finance',
-    items: [
-      { to: '/admin/payments', label: 'Payments', icon: 'payments', permission: 'payments:read' },
-      { to: '/admin/invoices', label: 'Invoices', icon: 'receipt_long', permission: 'invoices:read' },
-      { to: '/admin/refunds', label: 'Refunds', icon: 'currency_exchange', permission: 'payments:read' },
-    ],
-  },
-  {
-    label: 'Website & Content',
-    items: [
-      { to: '/admin/services', label: 'Services', icon: 'apps', permission: 'services:write' },
-      { to: '/admin/packages', label: 'Pricing & Packages', icon: 'sell', permission: 'packages:write' },
-      { to: '/admin/portfolio', label: 'Portfolio', icon: 'work', permission: 'portfolio:write' },
-      { to: '/admin/blog', label: 'Blog', icon: 'article', permission: 'blogs:write' },
-      { to: '/admin/testimonials', label: 'Testimonials', icon: 'reviews', permission: 'testimonials:write' },
-      { to: '/admin/content', label: 'Site Content', icon: 'web', permission: 'content:write' },
-      { to: '/admin/seo', label: 'SEO Settings', icon: 'search_insights', permission: 'seo:write' },
-    ],
-  },
-  {
-    label: 'Administration',
-    items: [
-      { to: '/admin/users', label: 'Users & Staff', icon: 'group', permission: 'users:read' },
-      { to: '/admin/roles', label: 'Roles & Permissions', icon: 'admin_panel_settings', permission: 'roles:read' },
-      { to: '/admin/settings', label: 'Business Settings', icon: 'settings', permission: 'settings:write' },
-      { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'history', permission: 'audit:read' },
-    ],
-  },
-  {
-    label: 'Marketing & Email',
-    items: [
-      { to: '/admin/email-campaigns', label: 'Email Campaigns', icon: 'mail', permission: 'emails:read' },
-    ],
-  },
-];
+const AdminRoutes = lazy(() => import('./routes/AdminRoutes'));
+const PortalRoutes = lazy(() => import('./routes/PortalRoutes'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/AuthPages').then(m => ({ default: m.ForgotPasswordPage })));
+const LoginPage = lazy(() => import('./pages/auth/AuthPages').then(m => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/auth/AuthPages').then(m => ({ default: m.RegisterPage })));
+const ResetPasswordPage = lazy(() => import('./pages/auth/AuthPages').then(m => ({ default: m.ResetPasswordPage })));
+const VerifyEmailPage = lazy(() => import('./pages/auth/AuthPages').then(m => ({ default: m.VerifyEmailPage })));
+const AboutPage = lazy(() => import('./pages/public/AboutPage').then(m => ({ default: m.AboutPage })));
+const BlogDetailPage = lazy(() => import('./pages/public/BlogPages').then(m => ({ default: m.BlogDetailPage })));
+const BlogPage = lazy(() => import('./pages/public/BlogPages').then(m => ({ default: m.BlogPage })));
+const ContactPage = lazy(() => import('./pages/public/ContactPage').then(m => ({ default: m.ContactPage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/public/LegalPages').then(m => ({ default: m.PrivacyPolicyPage })));
+const RefundPolicyPage = lazy(() => import('./pages/public/LegalPages').then(m => ({ default: m.RefundPolicyPage })));
+const TermsPage = lazy(() => import('./pages/public/LegalPages').then(m => ({ default: m.TermsPage })));
+const PortfolioDetailPage = lazy(() => import('./pages/public/PortfolioPages').then(m => ({ default: m.PortfolioDetailPage })));
+const PortfolioPage = lazy(() => import('./pages/public/PortfolioPages').then(m => ({ default: m.PortfolioPage })));
+const PricingPage = lazy(() => import('./pages/public/PricingPage').then(m => ({ default: m.PricingPage })));
+const ServiceDetailPage = lazy(() => import('./pages/public/ServicesPages').then(m => ({ default: m.ServiceDetailPage })));
+const ServicesPage = lazy(() => import('./pages/public/ServicesPages').then(m => ({ default: m.ServicesPage })));
+const UnsubscribePage = lazy(() => import('./pages/public/UnsubscribePage').then(m => ({ default: m.UnsubscribePage })));
 
-const PORTAL_NAV_GROUPS: NavGroup[] = [
-  {
-    label: 'Workspace',
-    items: [
-      { to: '/portal', label: 'Overview', icon: 'dashboard', end: true },
-      { to: '/portal/projects', label: 'Projects', icon: 'workspaces' },
-      { to: '/portal/documents', label: 'Documents', icon: 'folder' },
-    ],
-  },
-  {
-    label: 'Billing',
-    items: [
-      { to: '/portal/quotations', label: 'Quotations', icon: 'request_quote' },
-      { to: '/portal/payments', label: 'Payments', icon: 'payments' },
-      { to: '/portal/invoices', label: 'Invoices', icon: 'receipt_long' },
-    ],
-  },
-  {
-    label: 'Account',
-    items: [
-      { to: '/portal/support', label: 'Support Tickets', icon: 'support_agent' },
-      { to: '/portal/notifications', label: 'Notifications', icon: 'notifications' },
-      { to: '/portal/profile', label: 'My Profile', icon: 'person' },
-      { to: '/portal/avatar', label: 'Create Avatar', icon: 'face' },
-      { to: '/portal/settings', label: 'Account Settings', icon: 'settings' },
-    ],
-  },
-];
+function RouteLoading() {
+  return <div className="container section"><LoadingState label="Opening page…" /></div>;
+}
 
-function NotFoundPage() {
-  return (
-    <div className="container section" style={{ textAlign: 'center' }}>
-      <div className="eyebrow">404</div>
-      <h1>Page not found</h1>
-      <p>The page you requested does not exist or has been moved.</p>
-      <Link to="/" className="btn btn-filled">Return Home</Link>
-    </div>
-  );
+// Do not download or mount administrative modules until the server-validated session is staff.
+function AdminGate() {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!user?.is_staff) return <NotFoundPage />;
+  return <Suspense fallback={<RouteLoading />}><AdminRoutes /></Suspense>;
 }
 
 export function App() {
   const { pathname, hash } = useLocation();
-
   useEffect(() => {
     if (hash) {
       const target = document.getElementById(hash.slice(1));
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth' });
-        return;
-      }
+      if (target) { target.scrollIntoView({ behavior: 'smooth' }); return; }
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [pathname, hash]);
-
   useEffect(() => {
-    if (!pathname.startsWith('/admin') && !pathname.startsWith('/portal')) {
-      trackPageView(pathname);
-    }
+    if (pathname.startsWith('/admin') || pathname.startsWith('/portal')) return;
+    // Analytics is optional and does not belong on the critical rendering path.
+    if (!import.meta.env.VITE_FIREBASE_API_KEY || !import.meta.env.VITE_FIREBASE_MEASUREMENT_ID) return;
+    const timer = window.setTimeout(() => { void import('./lib/firebase').then(m => m.trackPageView(pathname)).catch(() => {}); }, 1200);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
 
   return (
     <Routes>
-      {/* Public Website & Auth */}
       <Route element={<PublicLayout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/about" element={<AboutPage />} />
@@ -196,64 +80,8 @@ export function App() {
         <Route path="/unsubscribe" element={<UnsubscribePage />} />
       </Route>
 
-      {/* Admin Dashboard */}
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute requireStaff>
-            <DashboardLayout title="Admin Console" groups={ADMIN_NAV_GROUPS} notificationsPath="/admin/notifications" />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<ProtectedRoute requireStaff permission="dashboard:read"><AdminDashboardPage /></ProtectedRoute>} />
-        <Route path="users" element={<ProtectedRoute requireStaff permission="users:read"><AdminUsersPage /></ProtectedRoute>} />
-        <Route path="roles" element={<ProtectedRoute requireStaff permission="roles:read"><AdminRolesPage /></ProtectedRoute>} />
-        <Route path="services" element={<ProtectedRoute requireStaff permission="services:write"><AdminServicesPage /></ProtectedRoute>} />
-        <Route path="packages" element={<ProtectedRoute requireStaff permission="packages:write"><AdminPackagesPage /></ProtectedRoute>} />
-        <Route path="portfolio" element={<ProtectedRoute requireStaff permission="portfolio:write"><AdminPortfolioPage /></ProtectedRoute>} />
-        <Route path="blog" element={<ProtectedRoute requireStaff permission="blogs:write"><AdminBlogsPage /></ProtectedRoute>} />
-        <Route path="testimonials" element={<ProtectedRoute requireStaff permission="testimonials:write"><AdminTestimonialsPage /></ProtectedRoute>} />
-        <Route path="enquiries" element={<ProtectedRoute requireStaff permission="enquiries:read"><AdminEnquiriesPage /></ProtectedRoute>} />
-        <Route path="quotations" element={<ProtectedRoute requireStaff permission="quotations:read"><AdminQuotationsPage /></ProtectedRoute>} />
-        <Route path="projects" element={<ProtectedRoute requireStaff permission="projects:read"><AdminProjectsPage /></ProtectedRoute>} />
-        <Route path="projects/:projectId" element={<ProtectedRoute requireStaff permission="projects:read"><AdminProjectDetailPage /></ProtectedRoute>} />
-        <Route path="tasks" element={<ProtectedRoute requireStaff permission="projects:read"><AdminTasksPage /></ProtectedRoute>} />
-        <Route path="documents" element={<ProtectedRoute requireStaff permission="documents:read"><AdminDocumentsPage /></ProtectedRoute>} />
-        <Route path="payments" element={<ProtectedRoute requireStaff permission="payments:read"><AdminPaymentsPage /></ProtectedRoute>} />
-        <Route path="invoices" element={<ProtectedRoute requireStaff permission="invoices:read"><AdminInvoicesPage /></ProtectedRoute>} />
-        <Route path="refunds" element={<ProtectedRoute requireStaff permission="payments:read"><AdminRefundsPage /></ProtectedRoute>} />
-        <Route path="tickets" element={<ProtectedRoute requireStaff permission="tickets:read"><AdminSupportPage /></ProtectedRoute>} />
-        <Route path="email-campaigns" element={<ProtectedRoute requireStaff permission="emails:read"><AdminEmailCampaignsPage /></ProtectedRoute>} />
-        <Route path="notifications" element={<NotificationsView allowBroadcast />} />
-        <Route path="content" element={<ProtectedRoute requireStaff permission="content:write"><AdminContentPage /></ProtectedRoute>} />
-        <Route path="seo" element={<ProtectedRoute requireStaff permission="seo:write"><AdminSeoPage /></ProtectedRoute>} />
-        <Route path="settings" element={<ProtectedRoute requireStaff permission="settings:write"><AdminBusinessSettingsPage /></ProtectedRoute>} />
-        <Route path="audit-logs" element={<ProtectedRoute requireStaff permission="audit:read"><AdminAuditLogsPage /></ProtectedRoute>} />
-      </Route>
-
-      {/* Customer Portal */}
-      <Route
-        path="/portal"
-        element={
-          <ProtectedRoute>
-            <DashboardLayout title="Customer Portal" groups={PORTAL_NAV_GROUPS} notificationsPath="/portal/notifications" />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<PortalDashboardPage />} />
-        <Route path="projects" element={<PortalProjectsPage />} />
-        <Route path="projects/:projectId" element={<PortalProjectDetailPage />} />
-        <Route path="documents" element={<PortalDocumentsPage />} />
-        <Route path="quotations" element={<PortalQuotationsPage />} />
-        <Route path="payments" element={<PortalPaymentsPage />} />
-        <Route path="invoices" element={<PortalInvoicesPage />} />
-        <Route path="support" element={<PortalSupportPage />} />
-        <Route path="notifications" element={<NotificationsView />} />
-        <Route path="profile" element={<PortalProfilePage />} />
-        <Route path="avatar" element={<PortalAvatarPage />} />
-        <Route path="settings" element={<PortalSettingsPage />} />
-      </Route>
-
+      <Route path="/admin/*" element={<AdminGate />} />
+      <Route path="/portal/*" element={<ProtectedRoute><Suspense fallback={<RouteLoading />}><PortalRoutes /></Suspense></ProtectedRoute>} />
       <Route element={<PublicLayout />}>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

@@ -36,10 +36,11 @@ export function SeoHead({ title, description, image, type = 'website', noIndex =
       seo.meta_description ||
       'HY Solution builds modern web platforms, mobile apps, cloud backends, and enterprise digital solutions.';
     const canonical = `${siteBase}${pathname}`;
+    const privatePath = /^\/(admin|portal|login|register|forgot-password|reset-password|verify-email|unsubscribe)(?:\/|$)/i.test(pathname);
 
     document.title = resolvedTitle;
     setMeta('name', 'description', resolvedDesc);
-    setMeta('name', 'robots', noIndex || seo.robots_allow_indexing === false ? 'noindex,nofollow' : 'index,follow');
+    setMeta('name', 'robots', privatePath || noIndex || seo.robots_allow_indexing === false ? 'noindex,nofollow' : 'index,follow');
     setMeta('property', 'og:type', type);
     setMeta('property', 'og:title', resolvedTitle);
     setMeta('property', 'og:description', resolvedDesc);

@@ -41,3 +41,9 @@ uploads/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local Netlify linking metadata and reproducible generated frontend assets
+.netlify/
+/frontend/public/fonts/material-symbols-rounded-subset.woff2
+/frontend/public/hy-solutions-logo.webp
+/frontend/public/hy-solutions-mark.webp

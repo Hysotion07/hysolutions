@@ -22,11 +22,11 @@ class Settings(BaseSettings):
     )
 
     # Application
-    app_name: str = "HY Solution 2.0 API"
-    app_version: str = "2.0.0"
+    app_name: str = "HY Solution 2.1 API"
+    app_version: str = "2.1.0"
     app_env: Literal["development", "staging", "production", "test"] = "development"
     api_prefix: str = "/api/v1"
-    enable_api_docs: bool = True
+    enable_api_docs: bool = False
     public_site_url: str = "https://hysolutions.co.in"
     backend_public_url: str = "http://localhost:8000"
 
