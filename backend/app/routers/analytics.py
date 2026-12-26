@@ -21,11 +21,17 @@ async def get_admin_dashboard_analytics(
     total_staff = await db.users.count_documents({"role": {"$ne": "customer"}})
     total_enquiries = await db.enquiries.count_documents({})
     open_enquiries = await db.enquiries.count_documents({"status": {"$in": ["new", "in_review", "qualified"]}})
-    total_quotations = await db.quotations.count_documents({})
-    approved_quotations = await db.quotations.count_documents({"status": {"$in": ["approved", "advance_paid", "fully_paid"]}})
-    total_projects = await db.projects.count_documents({})
-    active_projects = await db.projects.count_documents({"status": {"$in": ["planning", "in_progress", "review"]}})
-    open_tickets = await db.support_tickets.count_documents({"status": {"$in": ["open", "in_progress", "waiting_customer"]}})
+    total_quotations = await db.quotations.count_documents({"is_deleted": {"$ne": True}})
+    approved_quotations = await db.quotations.count_documents(
+        {"is_deleted": {"$ne": True}, "status": {"$in": ["approved", "advance_paid", "fully_paid"]}}
+    )
+    total_projects = await db.projects.count_documents({"is_deleted": {"$ne": True}})
+    active_projects = await db.projects.count_documents(
+        {"is_deleted": {"$ne": True}, "status": {"$in": ["planning", "in_progress", "review"]}}
+    )
+    open_tickets = await db.support_tickets.count_documents(
+        {"is_deleted": {"$ne": True}, "status": {"$in": ["open", "in_progress", "waiting_customer"]}}
+    )
     unpaid_invoices = await db.invoices.count_documents({"status": {"$in": ["issued", "partially_paid"]}})
 
     paid_payments = await db.payments.find({"status": {"$in": ["paid", "partially_refunded", "refunded"]}}).to_list(length=5000)
@@ -55,7 +61,7 @@ async def get_admin_dashboard_analytics(
     revenue_series = [{"month": m, "revenue": month_buckets[m]} for m in month_order]
 
     # Project status distribution
-    project_docs = await db.projects.find({}, {"status": 1}).to_list(length=2000)
+    project_docs = await db.projects.find({"is_deleted": {"$ne": True}}, {"status": 1}).to_list(length=2000)
     proj_counts: dict[str, int] = defaultdict(int)
     for p in project_docs:
         proj_counts[str(p.get("status", "planning"))] += 1
@@ -101,11 +107,11 @@ async def get_admin_dashboard_analytics(
 async def get_customer_portal_summary(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
     db = get_db()
     uid = user.id
-    projects = await db.projects.find({"customer_id": uid}).sort("updated_at", -1).to_list(length=50)
-    quotations = await db.quotations.find({"customer_id": uid, "status": {"$ne": "draft"}}).sort("created_at", -1).to_list(length=50)
+    projects = await db.projects.find({"customer_id": uid, "is_deleted": {"$ne": True}}).sort("updated_at", -1).to_list(length=50)
+    quotations = await db.quotations.find({"customer_id": uid, "is_deleted": {"$ne": True}, "status": {"$ne": "draft"}}).sort("created_at", -1).to_list(length=50)
     payments = await db.payments.find({"customer_id": uid}).sort("created_at", -1).to_list(length=50)
     invoices = await db.invoices.find({"customer_id": uid, "status": {"$ne": "draft"}}).sort("created_at", -1).to_list(length=50)
-    tickets = await db.support_tickets.find({"customer_id": uid}).sort("updated_at", -1).to_list(length=50)
+    tickets = await db.support_tickets.find({"customer_id": uid, "is_deleted": {"$ne": True}}).sort("updated_at", -1).to_list(length=50)
     unread_notifications = await db.notifications.count_documents({"user_id": uid, "is_read": False})
 
     total_paid = round(sum(float(p.get("amount", 0)) - float(p.get("refunded_amount", 0)) for p in payments if p.get("status") in {"paid", "partially_refunded"}), 2)

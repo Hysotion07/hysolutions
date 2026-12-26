@@ -35,6 +35,7 @@ export function DashboardLayout({
   useEffect(() => {
     let active = true;
     const loadUnread = async () => {
+      if (document.visibilityState === 'hidden') return;
       try {
         const res = await apiRequest<{ unread_count: number }>('/api/v1/notifications?limit=1');
         if (active) setUnread(res.unread_count || 0);
@@ -42,13 +43,27 @@ export function DashboardLayout({
         // silent
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadUnread();
+    };
     void loadUnread();
     const timer = window.setInterval(loadUnread, 45000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
 
   const handleLogout = async () => {
     await logout();
@@ -65,15 +80,15 @@ export function DashboardLayout({
         />
       )}
 
-      <aside className={`app-sidebar ${sidebarOpen ? 'open' : ''}`} aria-label={`${title} navigation`}>
-        <div className="flex items-center justify-between mb-4" style={{ padding: '4px 8px' }}>
+      <aside id="dashboard-sidebar" className={`app-sidebar ${sidebarOpen ? 'open' : ''}`} aria-label={`${title} navigation`}>
+        <div className="sidebar-brand-card flex items-center justify-between">
           <Link to="/" className="brand-mark">
             <span className="brand-logo-box">
               <img src="/hy-solutions-mark.webp" alt="" width={34} height={34} />
             </span>
             <div>
-              <div style={{ fontSize: '0.98rem', lineHeight: 1.1 }}>HY Solutions</div>
-              <div className="text-xs text-muted">{title}</div>
+              <div style={{ fontSize: '0.96rem', lineHeight: 1.15 }}>HY Solutions</div>
+              <div className="text-xs text-muted" style={{ fontWeight: 500 }}>{title}</div>
             </div>
           </Link>
           <button
@@ -138,13 +153,18 @@ export function DashboardLayout({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              className="icon-btn sidebar-toggle-btn"
+              className="icon-btn icon-btn-bordered sidebar-toggle-btn"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open menu"
+              aria-expanded={sidebarOpen}
+              aria-controls="dashboard-sidebar"
             >
               <Icon name="menu" />
             </button>
-            <span className="font-semibold text-sm">{title}</span>
+            <span className="workspace-pill">
+              <Icon name={title === 'Admin Console' ? 'admin_panel_settings' : 'dashboard'} size={14} />
+              {title}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">

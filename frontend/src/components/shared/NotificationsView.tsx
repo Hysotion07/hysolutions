@@ -112,8 +112,8 @@ export function NotificationsView({ allowBroadcast = false }: { allowBroadcast?:
                 background: n.is_read ? undefined : 'var(--md-surface-container-low)',
               }}
             >
-              <div style={{ flex: 1, minWidth: 240 }}>
-                <div className="flex items-center gap-2 mb-1">
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <div className="flex items-center wrap gap-2 mb-1">
                   {!n.is_read && <span className="chip chip-primary">New</span>}
                   <span className="chip">{n.category}</span>
                   <span className="text-xs text-muted">{formatDateTime(n.created_at)}</span>

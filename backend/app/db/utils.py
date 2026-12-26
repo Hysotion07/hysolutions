@@ -93,6 +93,11 @@ async def next_sequence(db: Any, prefix: str) -> str:
     return f"{key}-{seq:04d}"
 
 
+def supports_transactions(db: Any) -> bool:
+    """Return True only when the database class explicitly defines run_in_transaction (avoids Motor __getattr__ proxies)."""
+    return callable(getattr(type(db), "run_in_transaction", None))
+
+
 def build_pagination_meta(total: int, page: int, page_size: int) -> dict[str, int]:
     total_pages = max(1, (total + page_size - 1) // page_size) if total > 0 else 1
     return {

@@ -49,19 +49,20 @@ def compute_quote_totals(
 
 
 async def recalculate_project_progress(db: Any, project_id: str) -> int:
-    milestones = await db.milestones.find({"project_id": project_id}).to_list(length=200)
+    milestones = await db.milestones.find({"project_id": project_id, "is_deleted": {"$ne": True}}).to_list(length=200)
     if milestones:
         total = len(milestones)
         done = sum(1 for m in milestones if m.get("status") == "completed")
         in_prog = sum(1 for m in milestones if m.get("status") == "in_progress")
         progress = int(round(((done * 1.0) + (in_prog * 0.45)) / total * 100))
     else:
-        tasks = await db.tasks.find({"project_id": project_id}).to_list(length=500)
+        tasks = await db.tasks.find({"project_id": project_id, "is_deleted": {"$ne": True}}).to_list(length=500)
         if not tasks:
-            return 0
-        done = sum(1 for t in tasks if t.get("status") in {"done", "completed"})
-        in_prog = sum(1 for t in tasks if t.get("status") in {"in_progress", "review"})
-        progress = int(round(((done * 1.0) + (in_prog * 0.5)) / len(tasks) * 100))
+            progress = 0
+        else:
+            done = sum(1 for t in tasks if t.get("status") in {"done", "completed"})
+            in_prog = sum(1 for t in tasks if t.get("status") in {"in_progress", "review"})
+            progress = int(round(((done * 1.0) + (in_prog * 0.5)) / len(tasks) * 100))
     progress = max(0, min(100, progress))
     from app.db.utils import parse_object_id
 
@@ -167,33 +168,91 @@ async def handle_verified_payment_success(db: Any, payment: dict[str, Any], sour
         )
         payment["project_id"] = str(project["_id"])
 
-    # Update quotation status & paid amount
+    # Update quotation status & paid amount (never leave real verified payments hidden on a soft-deleted record)
     if quotation:
         paid_cursor = db.payments.find({"quotation_id": str(quotation["_id"]), "status": "paid"})
         paid_list = await paid_cursor.to_list(length=100)
         q_paid = round(sum(float(p.get("amount", 0)) for p in paid_list), 2)
         new_q_status = "fully_paid" if q_paid >= float(quotation.get("total_amount", 0)) else "advance_paid"
-        await db.quotations.update_one(
-            {"_id": quotation["_id"]},
-            {"$set": {"paid_amount": q_paid, "status": new_q_status, "updated_at": now}},
-        )
+        q_updates: dict[str, Any] = {"paid_amount": q_paid, "status": new_q_status, "updated_at": now}
+        if quotation.get("is_deleted"):
+            q_updates.update(
+                {
+                    "is_deleted": False,
+                    "deleted_at": None,
+                    "deleted_by": None,
+                    "deleted_by_email": None,
+                    "delete_reason": "",
+                    "previous_status": None,
+                }
+            )
+            await write_audit_log(
+                db,
+                action="payment.auto_restore_deleted_target",
+                resource_type="quotation",
+                resource_id=str(quotation["_id"]),
+                actor_id="system",
+                actor_email="system",
+                actor_role="system",
+                summary=f"Auto-restored deleted quotation {quotation.get('quote_number')} after verified payment {payment['payment_number']}",
+            )
+        await db.quotations.update_one({"_id": quotation["_id"]}, {"$set": q_updates})
 
     # Update project paid amount
     if project:
         paid_cursor = db.payments.find({"project_id": str(project["_id"]), "status": "paid"})
         paid_list = await paid_cursor.to_list(length=100)
         p_paid = round(sum(float(p.get("amount", 0)) for p in paid_list), 2)
-        await db.projects.update_one(
-            {"_id": project["_id"]},
-            {"$set": {"paid_amount": p_paid, "updated_at": now}},
-        )
+        p_updates: dict[str, Any] = {"paid_amount": p_paid, "updated_at": now}
+        if project.get("is_deleted"):
+            p_updates.update(
+                {
+                    "is_deleted": False,
+                    "deleted_at": None,
+                    "deleted_by": None,
+                    "deleted_by_email": None,
+                    "delete_reason": "",
+                    "previous_status": None,
+                }
+            )
+            await write_audit_log(
+                db,
+                action="payment.auto_restore_deleted_target",
+                resource_type="project",
+                resource_id=str(project["_id"]),
+                actor_id="system",
+                actor_email="system",
+                actor_role="system",
+                summary=f"Auto-restored deleted project {project.get('project_code')} after verified payment {payment['payment_number']}",
+            )
+        await db.projects.update_one({"_id": project["_id"]}, {"$set": p_updates})
 
     # If payment is for a milestone, mark milestone paid
     if payment.get("milestone_id"):
-        await db.milestones.update_one(
-            {"_id": parse_object_id(payment["milestone_id"], "milestone")},
-            {"$set": {"payment_status": "paid", "updated_at": now}},
-        )
+        ms_oid = parse_object_id(payment["milestone_id"], "milestone")
+        ms_doc = await db.milestones.find_one({"_id": ms_oid})
+        ms_updates: dict[str, Any] = {"payment_status": "paid", "updated_at": now}
+        if ms_doc and ms_doc.get("is_deleted"):
+            ms_updates.update(
+                {
+                    "is_deleted": False,
+                    "deleted_at": None,
+                    "deleted_by": None,
+                    "deleted_by_email": None,
+                    "delete_reason": "",
+                }
+            )
+            await write_audit_log(
+                db,
+                action="payment.auto_restore_deleted_target",
+                resource_type="milestone",
+                resource_id=str(ms_oid),
+                actor_id="system",
+                actor_email="system",
+                actor_role="system",
+                summary=f"Auto-restored deleted milestone '{ms_doc.get('title', '')}' after verified payment {payment['payment_number']}",
+            )
+        await db.milestones.update_one({"_id": ms_oid}, {"$set": ms_updates})
 
     # Auto-create invoice / receipt
     invoice = await create_invoice_from_payment(

@@ -44,7 +44,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('hy_theme', theme);
     localStorage.setItem('hy_theme_mode', themeMode);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A1220' : '#101C35');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#070D19' : '#101C35');
   }, [theme, themeMode]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => setThemeModeState(mode), []);

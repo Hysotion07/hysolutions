@@ -462,7 +462,7 @@ class QuotationCreateRequest(BaseModel):
 class QuotationUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=180)
     scope_summary: str | None = Field(default=None, max_length=4000)
-    items: list[LineItemSchema] | None = None
+    items: list[LineItemSchema] | None = Field(default=None, min_length=1)
     discount_amount: float | None = Field(default=None, ge=0)
     tax_rate_percent: float | None = Field(default=None, ge=0, le=50)
     advance_percent: float | None = Field(default=None, ge=0, le=100)
@@ -475,6 +475,23 @@ class QuotationUpdateRequest(BaseModel):
 class QuotationDecisionRequest(BaseModel):
     decision: Literal["approve", "reject", "request_revision"]
     notes: str = Field(default="", max_length=1500)
+
+
+class QuotationSendRequest(BaseModel):
+    notes: str = Field(default="", max_length=1000)
+
+
+class QuotationReviseRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=180)
+    scope_summary: str | None = Field(default=None, max_length=4000)
+    items: list[LineItemSchema] | None = Field(default=None, min_length=1)
+    discount_amount: float | None = Field(default=None, ge=0)
+    tax_rate_percent: float | None = Field(default=None, ge=0, le=50)
+    advance_percent: float | None = Field(default=None, ge=0, le=100)
+    valid_until: datetime | None = None
+    terms: str | None = Field(default=None, max_length=3000)
+    milestones: list[QuoteMilestoneInput] | None = None
+    reason: str = Field(default="", max_length=500)
 
 
 # ---------------- Projects, Milestones, Tasks ----------------

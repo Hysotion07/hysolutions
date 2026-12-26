@@ -13,8 +13,9 @@ export function StatusChip({ status }: { status: string }) {
 export function LoadingState({ label = 'Loading data...' }: { label?: string }) {
   return (
     <div className="state-panel" role="status" aria-live="polite">
-      <div className="skeleton" style={{ height: 18, width: '40%', margin: '0 auto 12px' }} />
-      <div className="skeleton" style={{ height: 14, width: '65%', margin: '0 auto' }} />
+      <div className="skeleton" style={{ height: 18, width: '36%', margin: '0 auto 12px', borderRadius: 999 }} />
+      <div className="skeleton" style={{ height: 13, width: '58%', margin: '0 auto 10px', borderRadius: 999 }} />
+      <div className="skeleton" style={{ height: 13, width: '44%', margin: '0 auto', borderRadius: 999 }} />
       <p className="text-sm text-muted mt-4 mb-0">{label}</p>
     </div>
   );
@@ -33,7 +34,9 @@ export function EmptyState({
 }) {
   return (
     <div className="state-panel">
-      <Icon name={icon} size={40} />
+      <div className="state-icon-halo">
+        <Icon name={icon} size={30} />
+      </div>
       <h3 style={{ fontSize: '1.15rem' }}>{title}</h3>
       <p className="text-sm" style={{ maxWidth: 460, margin: '0 auto 16px' }}>
         {description}
@@ -46,7 +49,9 @@ export function EmptyState({
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="state-panel" role="alert">
-      <Icon name="error_outline" size={40} />
+      <div className="state-icon-halo error">
+        <Icon name="error_outline" size={30} />
+      </div>
       <h3 style={{ fontSize: '1.1rem' }}>Something went wrong</h3>
       <p className="text-sm">{message}</p>
       {onRetry && (

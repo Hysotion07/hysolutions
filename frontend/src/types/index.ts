@@ -245,6 +245,21 @@ export interface QuotationItem {
   terms: string;
   status: string;
   customer_notes?: string;
+  send_notes?: string;
+  sent_at?: string | null;
+  revision_number?: number;
+  parent_quotation_id?: string | null;
+  parent_quote_number?: string | null;
+  root_quotation_id?: string | null;
+  revision_reason?: string;
+  superseded_by_id?: string | null;
+  superseded_by_quote_number?: string | null;
+  superseded_at?: string | null;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_by_email?: string | null;
+  delete_reason?: string;
+  previous_status?: string | null;
   milestones?: Array<{ title: string; description?: string; amount?: number; order?: number }>;
   created_at: string;
 }
@@ -260,6 +275,10 @@ export interface MilestoneItem {
   status: string;
   payment_status?: string;
   order: number;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_by_email?: string | null;
+  delete_reason?: string;
 }
 
 export interface TaskItem {
@@ -276,6 +295,10 @@ export interface TaskItem {
   priority: string;
   due_date?: string | null;
   visible_to_customer: boolean;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_by_email?: string | null;
+  delete_reason?: string;
 }
 
 export interface DocumentItem {
@@ -352,6 +375,26 @@ export interface InvoiceItem {
   notes?: string;
 }
 
+export interface EligibleProjectManager {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  role_name?: string;
+}
+
+export interface ProjectAssignmentEntry {
+  from_manager_id?: string | null;
+  from_manager_name?: string | null;
+  from_manager_email?: string | null;
+  to_manager_id?: string | null;
+  to_manager_name?: string | null;
+  to_manager_email?: string | null;
+  assigned_by_id?: string;
+  assigned_by_email?: string;
+  assigned_at: string;
+}
+
 export interface ProjectItem {
   id: string;
   project_code: string;
@@ -368,8 +411,19 @@ export interface ProjectItem {
   paid_amount: number;
   currency: string;
   manager_id?: string | null;
+  manager_name?: string;
+  manager_email?: string;
+  manager_role?: string;
+  assigned_at?: string | null;
+  assigned_by?: string | null;
+  assignment_history?: ProjectAssignmentEntry[];
   start_date?: string | null;
   target_end_date?: string | null;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_by_email?: string | null;
+  delete_reason?: string;
+  previous_status?: string | null;
   created_at: string;
   milestones?: MilestoneItem[];
   tasks?: TaskItem[];
@@ -400,6 +454,11 @@ export interface TicketItem {
   priority: string;
   status: string;
   messages: TicketMessage[];
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_by_email?: string | null;
+  delete_reason?: string;
+  previous_status?: string | null;
   created_at: string;
   updated_at: string;
 }

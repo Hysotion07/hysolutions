@@ -12,63 +12,80 @@ export function BlogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    apiRequest<{ items: BlogPost[] }>(`/api/v1/blogs${query ? `?q=${encodeURIComponent(query)}` : ''}`, { auth: false })
+    setError('');
+    apiRequest<{ items: BlogPost[] }>(`/api/v1/blogs${debouncedQuery ? `?q=${encodeURIComponent(debouncedQuery)}` : ''}`, { auth: false })
       .then((res) => { if (active) setPosts(res.items); })
       .catch((err: any) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [query]);
+  }, [debouncedQuery]);
 
   return (
-    <div className="container section animate-in">
+    <div className="animate-in">
       <SeoHead title="Blog & Insights" description="Engineering notes, design system guides, security practices, and product strategy articles from HY Solution." />
-      <div className="section-header flex items-end justify-between wrap gap-4" style={{ maxWidth: '100%' }}>
-        <div>
-          <div className="eyebrow">Blog</div>
-          <h1>Engineering &amp; Digital Product Insights</h1>
-          <p className="mb-0">Published articles authored by the HY Solution team.</p>
+      <section className="page-hero">
+        <div className="container flex items-end justify-between wrap gap-5">
+          <div>
+            <div className="eyebrow">Blog</div>
+            <h1>Engineering &amp; Product Insights</h1>
+            <p className="mb-0" style={{ fontSize: '1.08rem', maxWidth: 600 }}>
+              Published articles authored by the HY Solution team.
+            </p>
+          </div>
+          <div className="search-field">
+            <Icon name="search" size={18} />
+            <input
+              className="input"
+              type="search"
+              placeholder="Search articles..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search blog articles"
+            />
+          </div>
         </div>
-        <input
-          className="input"
-          style={{ maxWidth: 300 }}
-          type="search"
-          placeholder="Search articles..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search blog articles"
-        />
-      </div>
+      </section>
 
-      {loading ? (
-        <LoadingState />
-      ) : error ? (
-        <ErrorState message={error} />
-      ) : posts.length === 0 ? (
-        <EmptyState icon="article" title="No published articles yet" description="New engineering insights are on the way. Explore our services in the meantime." />
-      ) : (
-        <div className="grid grid-3">
-          {posts.map((post) => (
-            <Link key={post.id} to={`/blog/${post.slug}`} className="card card-hover flex-col">
-              {post.cover_image_url && (
-                <img src={resolveMediaUrl(post.cover_image_url)} alt={post.title} className="cover-thumb" loading="lazy" />
-              )}
-              <div className="flex items-center justify-between mb-2">
-                <span className="chip chip-primary">{post.category}</span>
-                <span className="text-xs text-muted">{post.read_time_minutes} min read</span>
-              </div>
-              <h3 style={{ fontSize: '1.15rem' }}>{post.title}</h3>
-              <p className="text-sm" style={{ flex: 1 }}>{post.excerpt}</p>
-              <div className="text-xs text-muted">
-                {post.author_name} · {formatDate(post.published_at || post.created_at)}
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
+      <div className="container section">
+        {loading ? (
+          <LoadingState />
+        ) : error ? (
+          <ErrorState message={error} />
+        ) : posts.length === 0 ? (
+          <EmptyState icon="article" title="No published articles yet" description="New engineering insights are on the way. Explore our services in the meantime." />
+        ) : (
+          <div className="grid grid-3">
+            {posts.map((post) => (
+              <Link key={post.id} to={`/blog/${post.slug}`} className="card card-hover flex-col">
+                {post.cover_image_url && (
+                  <div className="cover-thumb-wrap">
+                    <img src={resolveMediaUrl(post.cover_image_url)} alt={post.title} className="cover-thumb" loading="lazy" />
+                  </div>
+                )}
+                <div className="flex items-center justify-between mb-2">
+                  <span className="chip chip-primary">{post.category}</span>
+                  <span className="text-xs text-muted">{post.read_time_minutes} min read</span>
+                </div>
+                <h3 style={{ fontSize: '1.15rem' }}>{post.title}</h3>
+                <p className="text-sm" style={{ flex: 1 }}>{post.excerpt}</p>
+                <div className="text-xs text-muted pt-2" style={{ borderTop: '1px solid var(--md-outline-variant)' }}>
+                  {post.author_name} · {formatDate(post.published_at || post.created_at)}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -81,6 +98,9 @@ export function BlogDetailPage() {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError('');
+    setPost(null);
     apiRequest<BlogPost>(`/api/v1/blogs/${slug}`, { auth: false })
       .then((res) => { if (active) setPost(res); })
       .catch((err: any) => { if (active) setError(err.message); })
@@ -92,36 +112,45 @@ export function BlogDetailPage() {
   if (error || !post) return <div className="container section"><ErrorState message={error || 'Article not found.'} /></div>;
 
   return (
-    <article className="container section animate-in" style={{ maxWidth: 820 }}>
+    <article className="animate-in">
       <SeoHead
         title={post.seo_title || post.title}
         description={post.seo_description || post.excerpt}
         image={resolveMediaUrl(post.cover_image_url)}
         type="article"
       />
-      <Link to="/blog" className="btn btn-text btn-sm mb-4">
-        <Icon name="arrow_back" size={18} />
-        Back to Blog
-      </Link>
-      <div className="flex items-center gap-3 mb-3">
-        <span className="chip chip-primary">{post.category}</span>
-        <span className="text-xs text-muted">{post.read_time_minutes} min read</span>
-      </div>
-      <h1>{post.title}</h1>
-      <p className="text-sm text-muted">
-        By {post.author_name} · Published {formatDate(post.published_at || post.created_at)}
-      </p>
-      {post.cover_image_url && (
-        <img src={resolveMediaUrl(post.cover_image_url)} alt={post.title} className="cover-thumb mt-4" />
-      )}
-      <div className="card mt-6">
-        <div style={{ whiteSpace: 'pre-line', lineHeight: 1.8 }}>{post.content}</div>
-      </div>
-      {post.tags?.length > 0 && (
-        <div className="flex wrap gap-2 mt-6">
-          {post.tags.map((t) => <span key={t} className="chip">#{t}</span>)}
+      <section className="page-hero">
+        <div className="container" style={{ maxWidth: 860 }}>
+          <Link to="/blog" className="btn btn-text btn-sm mb-4" style={{ paddingLeft: 0 }}>
+            <Icon name="arrow_back" size={18} />
+            Back to Blog
+          </Link>
+          <div className="flex items-center gap-3 mb-3 wrap">
+            <span className="chip chip-primary">{post.category}</span>
+            <span className="text-xs text-muted">{post.read_time_minutes} min read</span>
+          </div>
+          <h1>{post.title}</h1>
+          <p className="text-sm text-muted mb-0">
+            By <strong>{post.author_name}</strong> · Published {formatDate(post.published_at || post.created_at)}
+          </p>
         </div>
-      )}
+      </section>
+
+      <div className="container section" style={{ maxWidth: 860 }}>
+        {post.cover_image_url && (
+          <div className="cover-thumb-wrap mb-6" style={{ borderRadius: 20, boxShadow: 'var(--md-elevation-2)' }}>
+            <img src={resolveMediaUrl(post.cover_image_url)} alt={post.title} className="cover-thumb" />
+          </div>
+        )}
+        <div className="card" style={{ padding: 'clamp(24px, 4vw, 44px)' }}>
+          <div className="article-prose">{post.content}</div>
+        </div>
+        {post.tags?.length > 0 && (
+          <div className="flex wrap gap-2 mt-6">
+            {post.tags.map((t) => <span key={t} className="chip">#{t}</span>)}
+          </div>
+        )}
+      </div>
     </article>
   );
 }

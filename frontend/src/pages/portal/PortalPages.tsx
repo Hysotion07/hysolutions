@@ -79,20 +79,20 @@ export function PortalDashboardPage() {
 
         <div className="flex gap-2 wrap">
           {!user?.email_verified && (
-            <button type="button" className="btn btn-sm" style={{ background: '#ffffff', color: '#101C35' }} disabled={sendingVerify} onClick={() => void sendVerify()}>
+            <button type="button" className="btn btn-white btn-sm" disabled={sendingVerify} onClick={() => void sendVerify()}>
               {sendingVerify ? 'Sending...' : 'Verify Email'}
             </button>
           )}
-          <Link to="/portal/profile" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+          <Link to="/portal/profile" className="btn btn-glass btn-sm">
             Edit Profile
           </Link>
-          <Link to="/portal/avatar" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+          <Link to="/portal/avatar" className="btn btn-glass btn-sm">
             Create Avatar
           </Link>
-          <Link to="/portal/settings" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+          <Link to="/portal/settings" className="btn btn-glass btn-sm">
             Settings
           </Link>
-          <Link to="/portal/settings?tab=security" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}>
+          <Link to="/portal/settings?tab=security" className="btn btn-glass btn-sm">
             Security
           </Link>
         </div>

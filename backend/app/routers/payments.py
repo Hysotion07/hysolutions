@@ -19,7 +19,7 @@ from app.core.deps import (
 from app.core.rate_limit import rate_limit_dependency
 from app.core.security import utc_now
 from app.db.mongo import get_db
-from app.db.utils import build_pagination_meta, next_sequence, parse_object_id, safe_regex, serialize_doc, serialize_list
+from app.db.utils import build_pagination_meta, next_sequence, parse_object_id, safe_regex, serialize_doc, serialize_list, supports_transactions
 from app.schemas.common import (
     CreatePaymentOrderRequest,
     InvoiceCreateRequest,
@@ -89,9 +89,16 @@ async def create_payment_order(
 
     if quotation_id:
         quotation = await db.quotations.find_one({"_id": parse_object_id(quotation_id, "quotation")})
-        if not quotation:
+        if not quotation or (quotation.get("is_deleted") and not (user.is_staff and user.has_permission("payments:write"))):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quotation not found.")
         assert_customer_access_or_perm(user, quotation.get("customer_id"), "payments:write")
+        if quotation.get("is_deleted"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot create a payment order for a deleted quotation.")
+        if quotation.get("status") == "superseded":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This quotation has been superseded by a newer revision. Please use the latest approved quotation.",
+            )
         if quotation.get("status") not in {"approved", "advance_paid"}:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -113,9 +120,11 @@ async def create_payment_order(
 
     elif milestone_id:
         milestone = await db.milestones.find_one({"_id": parse_object_id(milestone_id, "milestone")})
-        if not milestone:
+        if not milestone or (milestone.get("is_deleted") and not (user.is_staff and user.has_permission("payments:write"))):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found.")
         assert_customer_access_or_perm(user, milestone.get("customer_id"), "payments:write")
+        if milestone.get("is_deleted"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot create a payment order for a deleted milestone.")
         if milestone.get("payment_status") == "paid":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Milestone is already paid.")
         amount = float(milestone.get("amount", 0))
@@ -137,9 +146,11 @@ async def create_payment_order(
 
     elif project_id:
         project = await db.projects.find_one({"_id": parse_object_id(project_id, "project")})
-        if not project:
+        if not project or (project.get("is_deleted") and not (user.is_staff and user.has_permission("payments:write"))):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
         assert_customer_access_or_perm(user, project.get("customer_id"), "payments:write")
+        if project.get("is_deleted"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot create a payment order for a deleted project.")
         remaining = max(0.0, round(float(project.get("budget_amount", 0)) - float(project.get("paid_amount", 0)), 2))
         amount = float(payload.amount) if payload.amount else remaining
         currency = str(project.get("currency", currency))
@@ -165,6 +176,25 @@ async def create_payment_order(
         else ""
     )
 
+    async def _ensure_targets_active(target_db: Any) -> None:
+        if quotation_id:
+            q_check = await target_db.quotations.find_one({"_id": parse_object_id(quotation_id, "quotation")})
+            if not q_check or q_check.get("is_deleted"):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Quotation was deleted while creating this payment order.")
+            if q_check.get("status") == "superseded":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Quotation was superseded by a newer revision while creating this payment order.",
+                )
+        if milestone_id:
+            m_check = await target_db.milestones.find_one({"_id": parse_object_id(milestone_id, "milestone")})
+            if not m_check or m_check.get("is_deleted"):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Milestone was deleted while creating this payment order.")
+        if project_id:
+            p_check = await target_db.projects.find_one({"_id": parse_object_id(project_id, "project")})
+            if not p_check or p_check.get("is_deleted"):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Project was deleted while creating this payment order.")
+
     cf_client = CashfreeClient()
     cf_response = await cf_client.create_order(
         order_id=cf_order_id_local,
@@ -178,6 +208,9 @@ async def create_payment_order(
         notify_url=notify_url,
         order_note=description,
     )
+
+    # Re-check target lifecycle immediately after the external Cashfree HTTP call.
+    await _ensure_targets_active(db)
 
     now = utc_now()
     doc = {
@@ -206,8 +239,51 @@ async def create_payment_order(
         "created_at": now,
         "updated_at": now,
     }
-    res = await db.payments.insert_one(doc)
-    doc["_id"] = res.inserted_id
+    if supports_transactions(db):
+        async def _insert_payment_tx(tx: Any) -> Any:
+            await _ensure_targets_active(tx)
+            return await tx.payments.insert_one(doc)
+
+        try:
+            res = await db.run_in_transaction(_insert_payment_tx)
+        except HTTPException as conflict_exc:
+            if conflict_exc.status_code == status.HTTP_409_CONFLICT:
+                await write_audit_log(
+                    db,
+                    action="payment.order_aborted_conflict",
+                    resource_type="payment",
+                    resource_id=cf_order_id_local,
+                    actor_id=user.id,
+                    actor_email=user.email,
+                    actor_role=user.role,
+                    summary=f"Aborted pending order {cf_order_id_local} after concurrent target change",
+                    metadata={"detail": str(conflict_exc.detail), "quotation_id": quotation_id, "project_id": project_id, "milestone_id": milestone_id},
+                    **get_request_meta(request),
+                )
+            raise
+        doc["_id"] = res.inserted_id
+    else:
+        res = await db.payments.insert_one(doc)
+        doc["_id"] = res.inserted_id
+
+        # Best-effort compensating check for non-transactional adapters.
+        try:
+            await _ensure_targets_active(db)
+        except HTTPException as conflict_exc:
+            await db.payments.delete_one({"_id": res.inserted_id, "status": "pending"})
+            await write_audit_log(
+                db,
+                action="payment.order_aborted_conflict",
+                resource_type="payment",
+                resource_id=str(res.inserted_id),
+                actor_id=user.id,
+                actor_email=user.email,
+                actor_role=user.role,
+                summary=f"Aborted pending order {cf_order_id_local} after concurrent target change",
+                metadata={"detail": str(conflict_exc.detail), "quotation_id": quotation_id, "project_id": project_id, "milestone_id": milestone_id},
+                **get_request_meta(request),
+            )
+            raise
 
     await write_audit_log(
         db,

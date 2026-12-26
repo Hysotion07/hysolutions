@@ -104,11 +104,18 @@ export function PortalQuotationsPage() {
               <div key={q.id} className="card">
                 <div className="flex justify-between items-start wrap gap-3 mb-3">
                   <div>
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex items-center gap-2 mb-1 wrap">
                       <span className="chip chip-primary">{q.quote_number}</span>
+                      {(q.revision_number || 1) > 1 && <span className="chip chip-secondary">Rev {q.revision_number}</span>}
                       <StatusChip status={q.status} />
                     </div>
                     <h3 className="mb-0" style={{ fontSize: '1.2rem' }}>{q.title}</h3>
+                    {q.superseded_by_quote_number && (
+                      <div className="text-xs text-muted mt-1">Replaced by newer quotation {q.superseded_by_quote_number}. Kept for your history.</div>
+                    )}
+                    {!q.superseded_by_quote_number && q.parent_quote_number && (
+                      <div className="text-xs text-muted mt-1">Revised from {q.parent_quote_number}.</div>
+                    )}
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{formatCurrency(q.total_amount, q.currency)}</div>
@@ -357,11 +364,11 @@ export function PortalSupportPage() {
       {loading ? <LoadingState /> : tickets.length === 0 ? (
         <EmptyState icon="support_agent" title="No support tickets yet" description="Create a ticket anytime you need help with billing, projects, or technical questions." />
       ) : (
-        <div className="grid grid-2" style={{ alignItems: 'start', gridTemplateColumns: 'minmax(260px, 0.9fr) minmax(300px, 1.3fr)' }}>
+        <div className="split-pane">
           <div className="flex-col gap-3">
             {tickets.map((t) => (
               <button key={t.id} type="button" className="card card-compact w-full" style={{ textAlign: 'left', cursor: 'pointer', borderColor: selected?.id === t.id ? 'var(--md-primary)' : undefined }} onClick={() => setSelected(t)}>
-                <div className="flex justify-between mb-1"><span className="text-xs font-bold">{t.ticket_number}</span><StatusChip status={t.status} /></div>
+                <div className="flex justify-between items-center wrap gap-2 mb-1"><span className="text-xs font-bold">{t.ticket_number}</span><StatusChip status={t.status} /></div>
                 <div className="font-semibold text-sm">{t.subject}</div>
                 <div className="text-xs text-muted mt-1">{t.category} · {t.priority}</div>
               </button>
@@ -372,14 +379,22 @@ export function PortalSupportPage() {
               <p className="text-sm text-muted mb-0">Select a ticket to view conversation history.</p>
             ) : (
               <>
-                <div className="flex justify-between items-center mb-4">
+                <div className="flex justify-between items-center wrap gap-2 mb-4">
                   <h3 className="mb-0" style={{ fontSize: '1.15rem' }}>{selected.subject}</h3>
                   <StatusChip status={selected.status} />
                 </div>
                 <div className="flex-col gap-3 mb-4" style={{ maxHeight: 340, overflowY: 'auto' }}>
                   {selected.messages.map((m, idx) => (
-                    <div key={idx} className="card card-compact" style={{ padding: 12, background: m.is_staff ? 'var(--md-primary-container)' : 'var(--md-surface-container-low)' }}>
-                      <div className="flex justify-between text-xs mb-1"><strong>{m.sender_name}</strong><span>{formatDateTime(m.created_at)}</span></div>
+                    <div
+                      key={idx}
+                      className="card card-compact"
+                      style={{
+                        padding: 12,
+                        background: m.is_staff ? 'var(--md-primary-container)' : 'var(--md-surface-container-low)',
+                        color: m.is_staff ? 'var(--md-on-primary-container)' : 'var(--md-on-surface)',
+                      }}
+                    >
+                      <div className="flex justify-between wrap gap-2 text-xs mb-1"><strong>{m.sender_name}</strong><span>{formatDateTime(m.created_at)}</span></div>
                       <div className="text-sm" style={{ whiteSpace: 'pre-line' }}>{m.message}</div>
                     </div>
                   ))}

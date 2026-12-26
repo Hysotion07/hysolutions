@@ -48,14 +48,14 @@ export function AdminDashboardPage() {
       <div className="page-title-row">
         <div>
           <h1>Business Overview</h1>
-          <p className="text-muted mb-0">Live metrics aggregated directly from MongoDB collections.</p>
+          <p className="text-muted mb-0">Live metrics aggregated from Cloud Firestore collections.</p>
         </div>
         <div className="flex gap-2 wrap">
           <Link to="/admin/quotations" className="btn btn-outlined btn-sm">
             <Icon name="request_quote" size={18} />
             Quotations
           </Link>
-          <Link to="/admin/projects" className="btn btn-filled btn-sm">
+          <Link to="/admin/projects" className="btn btn-gradient btn-sm">
             <Icon name="workspaces" size={18} />
             Projects
           </Link>
@@ -105,15 +105,24 @@ export function AdminDashboardPage() {
               <AreaChart data={data.revenue_series || []}>
                 <defs>
                   <linearGradient id="hyRevGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3949AB" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#3949AB" stopOpacity={0.0} />
+                    <stop offset="5%" stopColor="#2864B4" stopOpacity={0.34} />
+                    <stop offset="95%" stopColor="#2864B4" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                <XAxis dataKey="month" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip formatter={(val: any) => formatCurrency(Number(val))} />
-                <Area type="monotone" dataKey="revenue" stroke="#3949AB" strokeWidth={2.5} fill="url(#hyRevGrad)" />
+                <CartesianGrid strokeDasharray="3 3" opacity={0.45} />
+                <XAxis dataKey="month" fontSize={12} axisLine={false} tickLine={false} />
+                <YAxis fontSize={12} axisLine={false} tickLine={false} />
+                <Tooltip
+                  formatter={(val: any) => formatCurrency(Number(val))}
+                  contentStyle={{
+                    backgroundColor: 'var(--md-surface-container-lowest)',
+                    border: '1px solid var(--md-outline-variant)',
+                    borderRadius: 12,
+                    color: 'var(--md-on-surface)',
+                    boxShadow: 'var(--md-elevation-2)',
+                  }}
+                />
+                <Area type="monotone" dataKey="revenue" stroke="var(--md-tertiary)" strokeWidth={2.5} fill="url(#hyRevGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -129,11 +138,19 @@ export function AdminDashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={(data.project_breakdown || []).map((b: any) => ({ name: humanizeStatus(b.status), count: b.count }))}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                  <XAxis dataKey="name" fontSize={12} />
-                  <YAxis allowDecimals={false} fontSize={12} />
-                  <Tooltip />
-                  <Bar dataKey="count" fill="#6D28D9" radius={[8, 8, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.45} />
+                  <XAxis dataKey="name" fontSize={12} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} fontSize={12} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--md-surface-container-lowest)',
+                      border: '1px solid var(--md-outline-variant)',
+                      borderRadius: 12,
+                      color: 'var(--md-on-surface)',
+                      boxShadow: 'var(--md-elevation-2)',
+                    }}
+                  />
+                  <Bar dataKey="count" fill="var(--md-tertiary)" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}

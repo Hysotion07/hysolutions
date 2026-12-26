@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { PasswordInput } from '../../components/ui/PasswordInput';
@@ -79,8 +79,9 @@ export function LoginPage() {
           <div className="flex justify-between items-center mb-4 text-sm">
             <Link to="/forgot-password">Forgot password?</Link>
           </div>
-          <button type="submit" className="btn btn-filled w-full btn-lg" disabled={loading}>
+          <button type="submit" className="btn btn-gradient w-full btn-lg" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
+            <Icon name="arrow_forward" size={18} />
           </button>
         </form>
         <p className="text-sm text-muted mt-6 mb-0" style={{ textAlign: 'center' }}>
@@ -135,7 +136,7 @@ export function RegisterPage() {
             </div>
             <div className="field">
               <label htmlFor="reg-phone">Phone</label>
-              <input id="reg-phone" autoComplete="tel" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <input id="reg-phone" type="tel" autoComplete="tel" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
           </div>
           <div className="field">
@@ -164,8 +165,9 @@ export function RegisterPage() {
             />
             <span>I would like to receive occasional service announcements, offers, and updates from HY Solutions. You can unsubscribe anytime.</span>
           </label>
-          <button type="submit" className="btn btn-filled w-full btn-lg" disabled={loading}>
+          <button type="submit" className="btn btn-gradient w-full btn-lg" disabled={loading}>
             {loading ? 'Creating Account...' : 'Create Account'}
+            <Icon name="arrow_forward" size={18} />
           </button>
           <p className="text-xs text-muted mt-3 mb-0" style={{ textAlign: 'center' }}>
             By creating an account, you agree to our{' '}
@@ -349,8 +351,11 @@ export function VerifyEmailPage() {
     token ? 'Verifying your email address...' : 'Verification link is missing or incomplete.'
   );
 
+  const attemptedRef = useRef<string>('');
+
   useEffect(() => {
-    if (!token) return;
+    if (!token || attemptedRef.current === token) return;
+    attemptedRef.current = token;
     let active = true;
     apiRequest<{ message: string }>('/api/v1/auth/verify-email', {
       method: 'POST',

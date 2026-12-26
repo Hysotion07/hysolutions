@@ -1,4 +1,4 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSite } from '../../context/SiteContext';
@@ -99,6 +99,19 @@ export function PublicLayout() {
       : DEFAULT_QUICK_LINKS;
   const portalPath = user?.is_staff ? '/admin' : '/portal';
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [drawerOpen]);
+
   return (
     <div className="flex-col" style={{ minHeight: '100vh' }}>
       <header className="site-header">
@@ -152,6 +165,8 @@ export function PublicLayout() {
               className="icon-btn icon-btn-bordered mobile-menu-btn"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
+              aria-expanded={drawerOpen}
+              aria-controls="mobile-nav-drawer"
             >
               <Icon name="menu" />
             </button>
@@ -162,7 +177,7 @@ export function PublicLayout() {
       {drawerOpen && (
         <>
           <div className="mobile-drawer-overlay" onClick={() => setDrawerOpen(false)} />
-          <aside className="mobile-drawer" aria-label="Mobile navigation">
+          <aside id="mobile-nav-drawer" className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Mobile navigation">
             <div className="flex items-center justify-between mb-4">
               <span className="brand-mark">
                 <span className="brand-logo-box">

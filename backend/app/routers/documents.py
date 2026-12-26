@@ -19,6 +19,15 @@ from app.services.storage import delete_stored_file, resolve_stored_path, save_u
 router = APIRouter(prefix="/api/v1", tags=["Documents & Files"])
 
 
+async def _load_parent_project_for_doc(db, project_id: str | None) -> dict | None:
+    if not project_id:
+        return None
+    try:
+        return await db.projects.find_one({"_id": parse_object_id(project_id, "project")})
+    except HTTPException:
+        return None
+
+
 @router.get("/documents")
 async def list_documents(
     project_id: str = Query(default=""),
@@ -26,10 +35,9 @@ async def list_documents(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     db = get_db()
+    is_staff_reader = user.is_staff and user.has_permission("documents:read")
     query: dict[str, object] = {}
-    if user.is_staff and user.has_permission("documents:read"):
-        pass
-    else:
+    if not is_staff_reader:
         query["customer_id"] = user.id
         query["visibility"] = "private"
     if project_id:
@@ -37,6 +45,14 @@ async def list_documents(
     if category:
         query["category"] = category
     docs = await db.documents.find(query).sort("created_at", -1).to_list(length=200)
+    if not is_staff_reader and docs:
+        deleted_projects = await db.projects.find(
+            {"customer_id": user.id, "is_deleted": True},
+            {"_id": 1},
+        ).to_list(length=500)
+        deleted_project_ids = {str(p["_id"]) for p in deleted_projects}
+        if deleted_project_ids:
+            docs = [d for d in docs if not d.get("project_id") or str(d.get("project_id")) not in deleted_project_ids]
     return {"items": serialize_list(docs)}
 
 
@@ -66,6 +82,13 @@ async def upload_private_document(
         if not project:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
         assert_customer_access_or_perm(user, project.get("customer_id"), "documents:write")
+        if project.get("is_deleted"):
+            if user.is_staff and user.has_permission("documents:write"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Restore this deleted project before uploading documents.",
+                )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
         resolved_customer_id = project["customer_id"]
 
     saved = await save_upload(file, visibility="private")
@@ -116,6 +139,11 @@ async def download_document(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     assert_customer_access_or_perm(user, doc.get("customer_id"), "documents:read")
+    is_staff_reader = user.is_staff and user.has_permission("documents:read")
+    if not is_staff_reader and doc.get("project_id"):
+        parent_project = await _load_parent_project_for_doc(db, str(doc["project_id"]))
+        if not parent_project or parent_project.get("is_deleted"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     path = resolve_stored_path(str(doc["storage_name"]), doc.get("visibility", "private"))
     await write_audit_log(
         db,
@@ -150,6 +178,10 @@ async def delete_document(
     is_owner_uploader = doc.get("customer_id") == user.id and doc.get("uploaded_by") == user.id
     if not (is_staff_writer or is_owner_uploader):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot delete this document.")
+    if not is_staff_writer and doc.get("project_id"):
+        parent_project = await _load_parent_project_for_doc(db, str(doc["project_id"]))
+        if not parent_project or parent_project.get("is_deleted"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     delete_stored_file(str(doc["storage_name"]), doc.get("visibility", "private"))
     await db.documents.delete_one({"_id": oid})
     await write_audit_log(

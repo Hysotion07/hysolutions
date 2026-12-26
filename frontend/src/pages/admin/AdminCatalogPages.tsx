@@ -233,16 +233,19 @@ export function AdminPackagesPage() {
       ) : (
         <div className="grid grid-3">
           {items.map((p) => (
-            <div key={p.id} className="card flex-col">
+            <div key={p.id} className={`card flex-col ${p.is_popular ? 'card-featured' : 'card-hover'}`}>
               <div className="flex justify-between items-center mb-2">
                 <h3 className="mb-0" style={{ fontSize: '1.15rem' }}>{p.name}</h3>
-                {p.is_popular && <span className="chip chip-primary">Popular</span>}
+                {p.is_popular && <span className="chip chip-primary"><Icon name="star" size={13} filled />Popular</span>}
               </div>
-              <div className="font-bold mb-2" style={{ fontSize: '1.4rem' }}>{formatCurrency(p.price, p.currency)}</div>
+              <div className="font-bold mb-2 tabular-nums" style={{ fontSize: '1.55rem', letterSpacing: '-0.025em' }}>{formatCurrency(p.price, p.currency)}</div>
               <p className="text-sm" style={{ flex: 1 }}>{p.tagline}</p>
-              <div className="flex gap-2">
-                <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(p)}>Edit</button>
-                <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p.id)}>Delete</button>
+              <div className="flex items-center justify-between gap-2 pt-2" style={{ borderTop: '1px solid var(--md-outline-variant)' }}>
+                <StatusChip status={p.is_active ? 'active' : 'inactive'} />
+                <div className="flex gap-2">
+                  <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(p)}>Edit</button>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p.id)}>Delete</button>
+                </div>
               </div>
             </div>
           ))}

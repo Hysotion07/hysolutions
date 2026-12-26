@@ -85,14 +85,34 @@ def _decode_value(raw: dict[str, Any]) -> Any:
     return None
 
 
-def _decode_doc(raw_doc: dict[str, Any]) -> dict[str, Any]:
+class FirestoreConflictError(RuntimeError):
+    """Raised when Firestore rejects a conditional write or transaction commit due to contention."""
+
+
+def _is_firestore_conflict(resp: httpx.Response) -> bool:
+    if resp.status_code in {409, 412}:
+        return True
+    try:
+        status_str = str(resp.json().get("error", {}).get("status", "")).upper()
+        return status_str in {"ABORTED", "FAILED_PRECONDITION", "ALREADY_EXISTS"}
+    except Exception:
+        return False
+
+
+def _decode_doc_with_meta(raw_doc: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
     name = str(raw_doc.get("name", ""))
     doc_id = name.rsplit("/", 1)[-1] if "/" in name else name
     fields = raw_doc.get("fields", {})
     out: dict[str, Any] = {"_id": doc_id}
     for k, v in fields.items():
         out[k] = _decode_value(v)
-    return out
+    update_time = raw_doc.get("updateTime")
+    return out, (str(update_time) if update_time else None)
+
+
+def _decode_doc(raw_doc: dict[str, Any]) -> dict[str, Any]:
+    doc, _ = _decode_doc_with_meta(raw_doc)
+    return doc
 
 
 def _normalize_compare(value: Any) -> Any:
@@ -330,34 +350,46 @@ class FirestoreCollection:
         # Firestore Standard Edition auto-indexes single fields; composite indexes live in firestore.indexes.json.
         return None
 
-    async def _get_by_id(self, doc_id: str) -> dict[str, Any] | None:
-        resp = await self._client.request("GET", self._doc_path(str(doc_id)))
+    async def _get_by_id_with_meta(self, doc_id: str, transaction: str | None = None) -> tuple[dict[str, Any] | None, str | None]:
+        params = {"transaction": transaction} if transaction else None
+        resp = await self._client.request("GET", self._doc_path(str(doc_id)), params=params)
         if resp.status_code == 404:
-            return None
+            return None, None
         resp.raise_for_status()
-        return _decode_doc(resp.json())
+        return _decode_doc_with_meta(resp.json())
 
-    async def _fetch_all(self) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
+    async def _get_by_id(self, doc_id: str) -> dict[str, Any] | None:
+        doc, _ = await self._get_by_id_with_meta(doc_id)
+        return doc
+
+    async def _fetch_all_with_meta(self, transaction: str | None = None) -> list[tuple[dict[str, Any], str | None]]:
+        results: list[tuple[dict[str, Any], str | None]] = []
         page_token: str | None = None
         while True:
             params: dict[str, Any] = {"pageSize": 300}
             if page_token:
                 params["pageToken"] = page_token
+            if transaction:
+                params["transaction"] = transaction
             resp = await self._client.request("GET", f"/documents/{self.name}", params=params)
             if resp.status_code == 404:
                 return []
             resp.raise_for_status()
             data = resp.json()
             for raw in data.get("documents", []):
-                results.append(_decode_doc(raw))
+                results.append(_decode_doc_with_meta(raw))
             page_token = data.get("nextPageToken")
             if not page_token:
                 break
         return results
 
-    async def _run_single_eq_query(self, field: str, value: Any) -> list[dict[str, Any]]:
-        payload = {
+    async def _fetch_all(self) -> list[dict[str, Any]]:
+        return [doc for doc, _ in await self._fetch_all_with_meta()]
+
+    async def _run_single_eq_query_with_meta(
+        self, field: str, value: Any, transaction: str | None = None
+    ) -> list[tuple[dict[str, Any], str | None]]:
+        payload: dict[str, Any] = {
             "structuredQuery": {
                 "from": [{"collectionId": self.name}],
                 "where": {
@@ -369,23 +401,29 @@ class FirestoreCollection:
                 },
             }
         }
+        if transaction:
+            payload["transaction"] = transaction
         resp = await self._client.request("POST", "/documents:runQuery", json=payload)
         resp.raise_for_status()
         rows = resp.json()
-        return [_decode_doc(row["document"]) for row in rows if "document" in row]
+        return [_decode_doc_with_meta(row["document"]) for row in rows if "document" in row]
 
-    async def _fetch_matching(self, query: dict[str, Any] | None) -> list[dict[str, Any]]:
+    async def _run_single_eq_query(self, field: str, value: Any) -> list[dict[str, Any]]:
+        return [doc for doc, _ in await self._run_single_eq_query_with_meta(field, value)]
+
+    async def _fetch_matching_with_meta(
+        self, query: dict[str, Any] | None, transaction: str | None = None
+    ) -> list[tuple[dict[str, Any], str | None]]:
         if not query:
-            return await self._fetch_all()
+            return await self._fetch_all_with_meta(transaction=transaction)
         if "_id" in query and len(query) == 1 and not isinstance(query["_id"], dict):
-            doc = await self._get_by_id(str(query["_id"]))
-            return [doc] if doc else []
+            doc, ut = await self._get_by_id_with_meta(str(query["_id"]), transaction=transaction)
+            return [(doc, ut)] if doc else []
         if "_id" in query and isinstance(query["_id"], dict) and "$in" in query["_id"] and len(query) == 1:
             ids = [str(x) for x in query["_id"]["$in"]]
-            docs = await asyncio.gather(*(self._get_by_id(i) for i in ids))
-            return [d for d in docs if d is not None]
+            pairs = await asyncio.gather(*(self._get_by_id_with_meta(i, transaction=transaction) for i in ids))
+            return [(d, ut) for d, ut in pairs if d is not None]
 
-        # Push simple single-field equality filter directly to Firestore (no composite index needed)
         simple_eq = [
             (k, v)
             for k, v in query.items()
@@ -393,15 +431,21 @@ class FirestoreCollection:
         ]
         if simple_eq:
             eq_field, eq_val = simple_eq[0]
-            candidates = await self._run_single_eq_query(eq_field, eq_val)
-            return [d for d in candidates if _matches_filter(d, query)]
+            candidates = await self._run_single_eq_query_with_meta(eq_field, eq_val, transaction=transaction)
+            return [(d, ut) for d, ut in candidates if _matches_filter(d, query)]
 
-        all_docs = await self._fetch_all()
-        return [d for d in all_docs if _matches_filter(d, query)]
+        all_docs = await self._fetch_all_with_meta(transaction=transaction)
+        return [(d, ut) for d, ut in all_docs if _matches_filter(d, query)]
 
-    async def _write_doc(self, doc_id: str, doc: dict[str, Any]) -> None:
+    async def _fetch_matching(self, query: dict[str, Any] | None) -> list[dict[str, Any]]:
+        return [doc for doc, _ in await self._fetch_matching_with_meta(query)]
+
+    async def _write_doc(self, doc_id: str, doc: dict[str, Any], expected_update_time: str | None = None) -> None:
         fields = {k: _encode_value(v) for k, v in doc.items() if k != "_id"}
-        resp = await self._client.request("PATCH", self._doc_path(str(doc_id)), json={"fields": fields})
+        params = {"currentDocument.updateTime": expected_update_time} if expected_update_time else None
+        resp = await self._client.request("PATCH", self._doc_path(str(doc_id)), params=params, json={"fields": fields})
+        if _is_firestore_conflict(resp):
+            raise FirestoreConflictError(f"Firestore write conflict on {self.name}/{doc_id} (HTTP {resp.status_code})")
         resp.raise_for_status()
 
     async def find_one(self, query: dict[str, Any] | None = None, projection: dict[str, int] | None = None) -> dict[str, Any] | None:
@@ -427,25 +471,40 @@ class FirestoreCollection:
         return InsertOneResult(inserted_id=doc_id)
 
     async def update_one(self, query: dict[str, Any], update: dict[str, Any], upsert: bool = False) -> UpdateResult:
-        existing = await self.find_one(query)
-        if not existing:
-            if not upsert:
-                return UpdateResult(matched_count=0, modified_count=0)
-            base = {k: v for k, v in query.items() if not k.startswith("$") and not isinstance(v, dict)}
-            doc_id = str(base.pop("_id", None) or ObjectId())
-            new_doc = _apply_update_ops(base, update)
-            await self._write_doc(doc_id, new_doc)
-            return UpdateResult(matched_count=0, modified_count=1)
-        doc_id = str(existing["_id"])
-        updated = _apply_update_ops(existing, update)
-        await self._write_doc(doc_id, updated)
-        return UpdateResult(matched_count=1, modified_count=1)
+        last_exc: Exception | None = None
+        for attempt in range(4):
+            matches = await self._fetch_matching_with_meta(query)
+            if not matches:
+                if not upsert:
+                    return UpdateResult(matched_count=0, modified_count=0)
+                base = {k: v for k, v in query.items() if not k.startswith("$") and not isinstance(v, dict)}
+                doc_id = str(base.pop("_id", None) or ObjectId())
+                new_doc = _apply_update_ops(base, update)
+                await self._write_doc(doc_id, new_doc)
+                return UpdateResult(matched_count=0, modified_count=1)
+            existing, update_time = matches[0]
+            doc_id = str(existing["_id"])
+            updated = _apply_update_ops(existing, update)
+            try:
+                await self._write_doc(doc_id, updated, expected_update_time=update_time)
+                return UpdateResult(matched_count=1, modified_count=1)
+            except FirestoreConflictError as exc:
+                last_exc = exc
+                if attempt < 3:
+                    await asyncio.sleep(0.03 * (attempt + 1))
+                    continue
+                raise
+        raise last_exc or FirestoreConflictError(f"Firestore update_one contention on {self.name}")
 
     async def update_many(self, query: dict[str, Any], update: dict[str, Any]) -> UpdateResult:
-        matches = await self._fetch_matching(query)
-        for doc in matches:
+        matches = await self._fetch_matching_with_meta(query)
+        for doc, update_time in matches:
+            doc_id = str(doc["_id"])
             updated = _apply_update_ops(doc, update)
-            await self._write_doc(str(doc["_id"]), updated)
+            try:
+                await self._write_doc(doc_id, updated, expected_update_time=update_time)
+            except FirestoreConflictError:
+                await self.update_one({"_id": doc_id}, update)
         return UpdateResult(matched_count=len(matches), modified_count=len(matches))
 
     async def delete_one(self, query: dict[str, Any]) -> DeleteResult:
@@ -491,6 +550,127 @@ class FirestoreCollection:
         return before
 
 
+class _FirestoreTxCollection:
+    """Transaction-scoped collection proxy backed by Firestore REST v1 readWrite transactions."""
+
+    def __init__(self, tx: FirestoreTransaction, col: FirestoreCollection) -> None:
+        self._tx = tx
+        self._col = col
+
+    def _full_name(self, doc_id: str) -> str:
+        return f"{self._col._client.db_path}/documents/{self._col.name}/{doc_id}"
+
+    async def find_one(self, query: dict[str, Any] | None = None, projection: dict[str, int] | None = None) -> dict[str, Any] | None:
+        matches = await self._col._fetch_matching_with_meta(query, transaction=self._tx.tx_id)
+        if not matches:
+            return None
+        doc, update_time = matches[0]
+        self._tx._seen_update_times[(self._col.name, str(doc["_id"]))] = update_time
+        return _apply_projection(doc, projection)
+
+    async def count_documents(self, query: dict[str, Any] | None = None) -> int:
+        matches = await self._col._fetch_matching_with_meta(query, transaction=self._tx.tx_id)
+        for doc, update_time in matches:
+            self._tx._seen_update_times[(self._col.name, str(doc["_id"]))] = update_time
+        return len(matches)
+
+    async def insert_one(self, document: dict[str, Any]) -> InsertOneResult:
+        doc = dict(document)
+        doc_id = str(doc.pop("_id", None) or ObjectId())
+        fields = {k: _encode_value(v) for k, v in doc.items()}
+        self._tx._writes.append(
+            {
+                "update": {"name": self._full_name(doc_id), "fields": fields},
+                "currentDocument": {"exists": False},
+            }
+        )
+        return InsertOneResult(inserted_id=doc_id)
+
+    async def update_one(self, query: dict[str, Any], update: dict[str, Any]) -> UpdateResult:
+        matches = await self._col._fetch_matching_with_meta(query, transaction=self._tx.tx_id)
+        if not matches:
+            return UpdateResult(matched_count=0, modified_count=0)
+        existing, update_time = matches[0]
+        doc_id = str(existing["_id"])
+        updated = _apply_update_ops(existing, update)
+        fields = {k: _encode_value(v) for k, v in updated.items() if k != "_id"}
+        precondition: dict[str, Any] = {"updateTime": update_time} if update_time else {"exists": True}
+        self._tx._writes.append(
+            {
+                "update": {"name": self._full_name(doc_id), "fields": fields},
+                "currentDocument": precondition,
+            }
+        )
+        return UpdateResult(matched_count=1, modified_count=1)
+
+    async def delete_one(self, query: dict[str, Any]) -> DeleteResult:
+        matches = await self._col._fetch_matching_with_meta(query, transaction=self._tx.tx_id)
+        if not matches:
+            return DeleteResult(deleted_count=0)
+        existing, update_time = matches[0]
+        doc_id = str(existing["_id"])
+        precondition: dict[str, Any] = {"updateTime": update_time} if update_time else {"exists": True}
+        self._tx._writes.append({"delete": self._full_name(doc_id), "currentDocument": precondition})
+        return DeleteResult(deleted_count=1)
+
+
+class FirestoreTransaction:
+    """Async context-managed Firestore REST v1 readWrite transaction."""
+
+    def __init__(self, db: FirestoreDatabase) -> None:
+        self._db = db
+        self._client = db._client
+        self.tx_id: str | None = None
+        self._writes: list[dict[str, Any]] = []
+        self._seen_update_times: dict[tuple[str, str], str | None] = {}
+        self._collections: dict[str, _FirestoreTxCollection] = {}
+
+    def __getitem__(self, name: str) -> _FirestoreTxCollection:
+        if name not in self._collections:
+            self._collections[name] = _FirestoreTxCollection(self, self._db[name])
+        return self._collections[name]
+
+    def __getattr__(self, name: str) -> _FirestoreTxCollection:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self[name]
+
+    async def begin(self) -> None:
+        resp = await self._client.request(
+            "POST",
+            "/documents:beginTransaction",
+            json={"options": {"readWrite": {}}},
+        )
+        resp.raise_for_status()
+        self.tx_id = str(resp.json()["transaction"])
+
+    async def commit(self) -> None:
+        if not self.tx_id:
+            return
+        if not self._writes:
+            await self.rollback()
+            return
+        resp = await self._client.request(
+            "POST",
+            "/documents:commit",
+            json={"transaction": self.tx_id, "writes": self._writes},
+        )
+        if _is_firestore_conflict(resp):
+            raise FirestoreConflictError(f"Firestore transaction commit conflict (HTTP {resp.status_code})")
+        resp.raise_for_status()
+        self.tx_id = None
+
+    async def rollback(self) -> None:
+        if not self.tx_id:
+            return
+        tx_id = self.tx_id
+        self.tx_id = None
+        try:
+            await self._client.request("POST", "/documents:rollback", json={"transaction": tx_id})
+        except Exception as exc:
+            logger.debug("Firestore rollback failed (non-fatal): %s", exc)
+
+
 class FirestoreDatabase:
     """Async Motor-like database facade backed directly by Cloud Firestore REST API v1."""
 
@@ -507,6 +687,28 @@ class FirestoreDatabase:
         if name.startswith("_"):
             raise AttributeError(name)
         return self[name]
+
+    async def run_in_transaction(self, fn: Any, max_retries: int = 4) -> Any:
+        """Execute an async callback inside a Firestore REST v1 readWrite transaction with conflict retries."""
+        last_exc: Exception | None = None
+        for attempt in range(max_retries):
+            tx = FirestoreTransaction(self)
+            await tx.begin()
+            try:
+                result = await fn(tx)
+                await tx.commit()
+                return result
+            except FirestoreConflictError as exc:
+                last_exc = exc
+                await tx.rollback()
+                if attempt + 1 < max_retries:
+                    await asyncio.sleep(0.05 * (attempt + 1))
+                    continue
+                raise
+            except Exception:
+                await tx.rollback()
+                raise
+        raise last_exc or FirestoreConflictError("Firestore transaction exhausted retries")
 
     async def command(self, name: str) -> dict[str, Any]:
         if name == "ping":

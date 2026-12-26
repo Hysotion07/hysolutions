@@ -33,23 +33,27 @@ function LegalShell({
   const gstin = business.gstin || '';
 
   return (
-    <div className="container section animate-in" style={{ maxWidth: 920 }}>
+    <div className="animate-in">
       <SeoHead title={title} description={description} />
-      <div className="eyebrow">{eyebrow}</div>
-      <h1>{title}</h1>
-      <p className="text-sm text-muted">
-        Effective Date: <strong>{lastUpdated}</strong> · Applies to {companyName} (https://hysolutions.co.in)
-      </p>
+      <section className="page-hero">
+        <div className="container" style={{ maxWidth: 920 }}>
+          <div className="eyebrow">{eyebrow}</div>
+          <h1>{title}</h1>
+          <p className="text-sm text-muted mb-0">
+            Effective Date: <strong>{lastUpdated}</strong> · Applies to {companyName} (https://hysolutions.co.in)
+          </p>
+          <div className="flex wrap gap-2 mt-6">
+            {sections.map((s) => (
+              <a key={s.id} href={`#${s.id}`} className="chip" style={{ textTransform: 'none' }}>
+                {s.heading}
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
 
-      <div className="flex wrap gap-2 mt-4 mb-8">
-        {sections.map((s) => (
-          <a key={s.id} href={`#${s.id}`} className="chip" style={{ textTransform: 'none' }}>
-            {s.heading}
-          </a>
-        ))}
-      </div>
-
-      <div className="flex-col gap-5">
+      <div className="container section" style={{ maxWidth: 920 }}>
+        <div className="flex-col gap-5">
         {sections.map((s) => (
           <section key={s.id} id={s.id} className="card" style={{ scrollMarginTop: 96 }}>
             <h2 style={{ fontSize: '1.25rem', marginBottom: 12 }}>{s.heading}</h2>
@@ -93,6 +97,7 @@ function LegalShell({
         <Link to="/terms-and-conditions" className="btn btn-outlined btn-sm">Terms &amp; Conditions</Link>
         <Link to="/refund-policy" className="btn btn-outlined btn-sm">Refund Policy</Link>
         <Link to="/contact" className="btn btn-tonal btn-sm">Contact Support</Link>
+      </div>
       </div>
     </div>
   );

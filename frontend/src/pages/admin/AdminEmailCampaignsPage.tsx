@@ -535,19 +535,19 @@ export function AdminEmailCampaignsPage() {
                 <div className="card">
                   <h3 style={{ marginBottom: 10 }}>Provider &amp; Safety Status</h3>
                   <div className="flex-col gap-2 text-sm">
-                    <div className="flex justify-between">
+                    <div className="flex justify-between items-center wrap gap-2">
                       <span className="text-muted">Active Provider</span>
                       <span className="chip chip-primary">{overview.provider.email_provider.toUpperCase()}</span>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex justify-between items-center wrap gap-2">
                       <span className="text-muted">Resend API Key</span>
                       <StatusChip status={overview.provider.resend_configured ? 'active' : 'pending'} />
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex justify-between items-center wrap gap-2">
                       <span className="text-muted">Published Resend Templates</span>
                       <strong>{overview.provider.templates_configured} / {overview.provider.templates_total}</strong>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex justify-between items-center wrap gap-2">
                       <span className="text-muted">Webhook Signature Verification</span>
                       <StatusChip status={overview.provider.resend_webhook_configured ? 'active' : 'pending'} />
                     </div>
@@ -564,8 +564,8 @@ export function AdminEmailCampaignsPage() {
                 </div>
 
                 <div className="card">
-                  <div className="flex justify-between items-center mb-3">
-                    <h3 className="mb-0">Resend Audiences &amp; Segments</h3>
+                  <div className="flex justify-between items-center wrap gap-2 mb-3">
+                    <h3 className="mb-0" style={{ minWidth: 'min(180px, 100%)' }}>Resend Audiences &amp; Segments</h3>
                     {canWrite && (
                       <button type="button" className="btn btn-tonal btn-sm" disabled={busyAction} onClick={() => void syncResendAudience()}>
                         <Icon name="sync" size={16} />
@@ -579,10 +579,10 @@ export function AdminEmailCampaignsPage() {
                   {audiences?.segments && audiences.segments.length > 0 ? (
                     <div className="flex-col gap-2">
                       {audiences.segments.map((seg) => (
-                        <div key={seg.id} className="setting-row" style={{ padding: '8px 0' }}>
-                          <div>
+                        <div key={seg.id} className="setting-row wrap" style={{ padding: '8px 0' }}>
+                          <div style={{ minWidth: 0 }}>
                             <div className="font-semibold text-sm">{seg.name}</div>
-                            <div className="text-xs text-muted" style={{ fontFamily: 'monospace' }}>{seg.id}</div>
+                            <div className="text-xs text-muted" style={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{seg.id}</div>
                           </div>
                           {seg.id === audiences.default_audience_id && <span className="chip chip-primary">Default</span>}
                         </div>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
+import { PasswordInput } from '../../components/ui/PasswordInput';
 import { SeoHead } from '../../components/ui/SeoHead';
 import { EmptyState, ErrorState, LoadingState, PaginationBar, StatusChip } from '../../components/ui/States';
 import { useAuth } from '../../context/AuthContext';
@@ -218,8 +219,17 @@ export function AdminUsersPage() {
           </div>
           {!editing && (
             <div className="field">
-              <label>Temporary Password *</label>
-              <input type="password" className="input" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <label htmlFor="admin-user-pw">Temporary Password *</label>
+              <PasswordInput
+                id="admin-user-pw"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                showStrength
+                value={form.password}
+                onChange={(val) => setForm({ ...form, password: val })}
+              />
+              <span className="field-hint">Minimum 8 characters with at least one letter and one number.</span>
             </div>
           )}
           <div className="form-row">

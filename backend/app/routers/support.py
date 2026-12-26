@@ -27,6 +27,7 @@ async def list_tickets(
     status_filter: str = Query(default="", alias="status"),
     priority: str = Query(default=""),
     q: str = Query(default=""),
+    include_deleted: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -36,6 +37,9 @@ async def list_tickets(
     is_staff_reader = user.is_staff and user.has_permission("tickets:read")
     if not is_staff_reader:
         query["customer_id"] = user.id
+        query["is_deleted"] = {"$ne": True}
+    elif not include_deleted:
+        query["is_deleted"] = {"$ne": True}
     if status_filter:
         query["status"] = status_filter
     if priority:
@@ -62,8 +66,11 @@ async def get_ticket(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
     assert_customer_access_or_perm(user, doc.get("customer_id"), "tickets:read")
+    is_staff_reader = user.is_staff and user.has_permission("tickets:read")
+    if not is_staff_reader and doc.get("is_deleted"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
     out = serialize_doc(doc) or {}
-    if not (user.is_staff and user.has_permission("tickets:read")):
+    if not is_staff_reader:
         out["messages"] = [m for m in out.get("messages", []) if not m.get("is_internal")]
     return out
 
@@ -88,6 +95,12 @@ async def create_ticket(
         "priority": payload.priority,
         "status": "open",
         "assigned_to": None,
+        "is_deleted": False,
+        "deleted_at": None,
+        "deleted_by": None,
+        "deleted_by_email": None,
+        "delete_reason": "",
+        "previous_status": None,
         "messages": [
             {
                 "sender_id": user.id,
@@ -138,7 +151,12 @@ async def reply_ticket(
     if not ticket:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
     assert_customer_access_or_perm(user, ticket.get("customer_id"), "tickets:write")
-    is_internal = bool(payload.is_internal and user.is_staff and user.has_permission("tickets:write"))
+    is_staff_writer = user.is_staff and user.has_permission("tickets:write")
+    if ticket.get("is_deleted"):
+        if not is_staff_writer:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Restore this deleted ticket before replying.")
+    is_internal = bool(payload.is_internal and is_staff_writer)
 
     now = utc_now()
     msg = {
@@ -196,6 +214,8 @@ async def update_ticket(
     ticket = await db.support_tickets.find_one({"_id": oid})
     if not ticket:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
+    if ticket.get("is_deleted"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Restore this deleted ticket before updating it.")
     updates = payload.model_dump(exclude_none=True)
     updates["updated_at"] = utc_now()
     await db.support_tickets.update_one({"_id": oid}, {"$set": updates})
@@ -217,6 +237,96 @@ async def update_ticket(
         actor_email=actor.email,
         actor_role=actor.role,
         summary=f"Updated ticket {ticket['ticket_number']}",
+        **get_request_meta(request),
+    )
+    return serialize_doc(await db.support_tickets.find_one({"_id": oid})) or {}
+
+
+@router.delete("/tickets/{ticket_id}")
+async def delete_ticket(
+    ticket_id: str,
+    request: Request,
+    reason: str = Query(default="", max_length=500),
+    actor: AuthenticatedUser = Depends(require_permission("tickets:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(ticket_id, "ticket")
+    ticket = await db.support_tickets.find_one({"_id": oid})
+    if not ticket:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
+    if ticket.get("is_deleted"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Support ticket is already deleted.")
+    now = utc_now()
+    prev_status = ticket.get("status", "open")
+    await db.support_tickets.update_one(
+        {"_id": oid},
+        {
+            "$set": {
+                "is_deleted": True,
+                "previous_status": prev_status,
+                "deleted_at": now,
+                "deleted_by": actor.id,
+                "deleted_by_email": actor.email,
+                "delete_reason": reason.strip(),
+                "updated_at": now,
+            }
+        },
+    )
+    await write_audit_log(
+        db,
+        action="ticket.delete",
+        resource_type="ticket",
+        resource_id=ticket_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Soft-deleted support ticket {ticket['ticket_number']} (was {prev_status})",
+        metadata={"previous_status": prev_status, "message_count": len(ticket.get("messages", [])), "reason": reason.strip()[:200]},
+        **get_request_meta(request),
+    )
+    return serialize_doc(await db.support_tickets.find_one({"_id": oid})) or {}
+
+
+@router.post("/tickets/{ticket_id}/restore")
+async def restore_ticket(
+    ticket_id: str,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("tickets:write")),
+) -> dict[str, object]:
+    db = get_db()
+    oid = parse_object_id(ticket_id, "ticket")
+    ticket = await db.support_tickets.find_one({"_id": oid})
+    if not ticket:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support ticket not found.")
+    if not ticket.get("is_deleted"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Support ticket is not deleted.")
+    restored_status = ticket.get("previous_status") or ticket.get("status") or "open"
+    now = utc_now()
+    await db.support_tickets.update_one(
+        {"_id": oid},
+        {
+            "$set": {
+                "is_deleted": False,
+                "status": restored_status,
+                "deleted_at": None,
+                "deleted_by": None,
+                "deleted_by_email": None,
+                "delete_reason": "",
+                "previous_status": None,
+                "updated_at": now,
+            }
+        },
+    )
+    await write_audit_log(
+        db,
+        action="ticket.restore",
+        resource_type="ticket",
+        resource_id=ticket_id,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Restored support ticket {ticket['ticket_number']} to '{restored_status}'",
+        metadata={"restored_status": restored_status},
         **get_request_meta(request),
     )
     return serialize_doc(await db.support_tickets.find_one({"_id": oid})) or {}

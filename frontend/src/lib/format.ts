@@ -57,8 +57,11 @@ export function statusTone(status: string): 'primary' | 'secondary' | 'success' 
   if (['new', 'pending', 'open', 'planning', 'revision_requested', 'on_hold', 'draft', 'partially_refunded'].includes(s)) {
     return 'warning';
   }
-  if (['failed', 'rejected', 'cancelled', 'void', 'refunded', 'urgent', 'expired'].includes(s)) {
+  if (['failed', 'rejected', 'cancelled', 'void', 'refunded', 'urgent', 'expired', 'deleted'].includes(s)) {
     return 'error';
+  }
+  if (['superseded'].includes(s)) {
+    return 'secondary';
   }
   return 'default';
 }

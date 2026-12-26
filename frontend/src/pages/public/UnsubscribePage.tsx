@@ -64,19 +64,11 @@ export function UnsubscribePage() {
     <div className="auth-page">
       <SeoHead title="Email Preferences — Unsubscribe" noIndex />
       <div className="auth-card animate-in" style={{ maxWidth: 500, textAlign: 'center' }}>
-        <div
-          style={{
-            display: 'inline-flex',
-            background: '#101C35',
-            borderRadius: 12,
-            padding: '12px 22px',
-            marginBottom: 20,
-          }}
-        >
-          <span style={{ background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', display: 'inline-flex' }}>
-            <img src="/hy-solutions-logo.webp" alt="HY Solutions" style={{ height: 28, width: 'auto', display: 'block' }} />
+        <Link to="/" className="mb-6" style={{ display: 'inline-block', textDecoration: 'none' }} aria-label="HY Solutions Home">
+          <span className="brand-logo-full-wrap">
+            <img src="/hy-solutions-logo.webp" alt="HY Solutions" className="brand-logo-full" style={{ height: 52 }} />
           </span>
-        </div>
+        </Link>
 
         <h1 style={{ fontSize: '1.55rem', marginBottom: 8 }}>Email Preferences</h1>
 
@@ -124,8 +116,7 @@ export function UnsubscribePage() {
             </p>
             <button
               type="button"
-              className="btn btn-filled w-full"
-              style={{ background: '#173B72' }}
+              className="btn btn-gradient w-full btn-lg"
               disabled={submitting}
               onClick={() => void confirmUnsubscribe()}
             >
