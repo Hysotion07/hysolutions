@@ -138,6 +138,9 @@ async def get_customer_portal_summary(user: AuthenticatedUser = Depends(get_curr
 @router.get("/audit-logs")
 async def list_audit_logs(
     resource_type: str = Query(default=""),
+    resource_id: str = Query(default=""),
+    actor_id: str = Query(default=""),
+    actor_email: str = Query(default=""),
     action: str = Query(default=""),
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
@@ -148,6 +151,12 @@ async def list_audit_logs(
     query: dict[str, object] = {}
     if resource_type:
         query["resource_type"] = resource_type
+    if resource_id:
+        query["resource_id"] = resource_id
+    if actor_id:
+        query["actor_id"] = actor_id
+    if actor_email:
+        query["actor_email"] = safe_regex(actor_email)
     if action:
         query["action"] = safe_regex(action)
     if q:

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Icon } from '../../components/ui/Icon';
 import { SeoHead } from '../../components/ui/SeoHead';
 import { EmptyState, LoadingState, PaginationBar } from '../../components/ui/States';
 import { useSite } from '../../context/SiteContext';
@@ -157,33 +159,84 @@ export function AdminBusinessSettingsPage() {
 }
 
 export function AdminAuditLogsPage() {
+  const [params, setParams] = useSearchParams();
   const [items, setItems] = useState<AuditLogItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(params.get('q') || '');
+  const [resourceType, setResourceType] = useState(params.get('resource_type') || '');
+  const [actorId, setActorId] = useState(params.get('actor_id') || '');
+  const [actorEmail, setActorEmail] = useState(params.get('actor_email') || '');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const p = new URLSearchParams({ page: String(page), page_size: '30' });
-      if (q) p.set('q', q);
+      if (q.trim()) p.set('q', q.trim());
+      if (resourceType) p.set('resource_type', resourceType);
+      if (actorId) p.set('actor_id', actorId);
+      if (actorEmail.trim()) p.set('actor_email', actorEmail.trim());
       const r = await apiRequest<{ items: AuditLogItem[]; meta: PaginationMeta }>(`/api/v1/audit-logs?${p}`);
       setItems(r.items);
       setMeta(r.meta);
     } finally { setLoading(false); }
-  }, [page, q]);
+  }, [page, q, resourceType, actorId, actorEmail]);
   useEffect(() => { void load(); }, [load]);
+
+  const hasFilters = Boolean(q.trim() || resourceType || actorId || actorEmail.trim());
+  const clearFilters = () => {
+    setQ('');
+    setResourceType('');
+    setActorId('');
+    setActorEmail('');
+    setPage(1);
+    setParams({}, { replace: true });
+  };
 
   return (
     <div>
       <SeoHead title="Audit Logs" noIndex />
       <div className="page-title-row"><div><h1>Audit Logs</h1><p className="text-muted mb-0">Immutable trail of security, auth, billing, RBAC, and administrative mutations.</p></div></div>
-      <div className="toolbar">
-        <input className="input" placeholder="Search action, actor, summary..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+      <div className="toolbar" role="search" aria-label="Search and filter audit logs">
+        <input type="search" className="input" aria-label="Search audit logs" placeholder="Search action, actor, summary..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <select className="select" aria-label="Filter by resource type" value={resourceType} onChange={(e) => { setResourceType(e.target.value); setPage(1); }}>
+          <option value="">All Resources</option>
+          {['user', 'role', 'enquiry', 'quotation', 'project', 'milestone', 'task', 'payment', 'refund', 'invoice', 'ticket', 'document', 'settings', 'email_campaign'].map((rt) => (
+            <option key={rt} value={rt}>{rt.replace(/_/g, ' ')}</option>
+          ))}
+        </select>
+        <input type="search" className="input" aria-label="Filter by actor email" placeholder="Filter by actor email..." value={actorEmail} onChange={(e) => { setActorEmail(e.target.value); setPage(1); }} />
+        {actorId && (
+          <button
+            type="button"
+            className="chip chip-primary"
+            style={{ cursor: 'pointer', border: 'none' }}
+            onClick={() => {
+              setActorId('');
+              const next = new URLSearchParams(params);
+              next.delete('actor_id');
+              setParams(next, { replace: true });
+              setPage(1);
+            }}
+          >
+            User ID filter ×
+          </button>
+        )}
+        {hasFilters && (
+          <button type="button" className="btn btn-text btn-sm" onClick={clearFilters}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
       </div>
       {loading ? <LoadingState /> : items.length === 0 ? (
-        <EmptyState icon="history" title="No logs found" description="System activity will appear here as actions occur." />
+        <EmptyState
+          icon="history"
+          title="No logs found"
+          description={hasFilters ? 'Try adjusting your search or filter selections.' : 'System activity will appear here as actions occur.'}
+          action={hasFilters ? <button type="button" className="btn btn-outlined btn-sm" onClick={clearFilters}>Clear Filters</button> : undefined}
+        />
       ) : (
         <>
           <div className="table-wrap">
@@ -194,7 +247,18 @@ export function AdminAuditLogsPage() {
                   <tr key={l.id}>
                     <td className="text-xs">{formatDateTime(l.created_at)}</td>
                     <td><span className="chip">{l.action}</span></td>
-                    <td><div>{l.actor_email}</div><div className="text-xs text-muted">{l.actor_role}</div></td>
+                    <td>
+                      <div>{l.actor_email}</div>
+                      <div className="text-xs text-muted">{l.actor_role}</div>
+                      {l.actor_id && l.actor_id !== 'system' && l.actor_id !== 'public' && (
+                        <Link
+                          to={`/admin/history?type=${l.actor_role === 'customer' ? 'customers' : 'staff'}&userId=${encodeURIComponent(l.actor_id)}`}
+                          className="text-xs"
+                        >
+                          Check history →
+                        </Link>
+                      )}
+                    </td>
                     <td>{l.summary}</td>
                     <td className="text-xs">{l.ip_address || '—'}</td>
                   </tr>

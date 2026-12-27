@@ -4,12 +4,12 @@ import { UserAvatar } from '../../components/avatar/UserAvatar';
 import { Icon } from '../../components/ui/Icon';
 import { PasswordInput } from '../../components/ui/PasswordInput';
 import { SeoHead } from '../../components/ui/SeoHead';
-import { EmptyState, ErrorState, LoadingState, StatusChip } from '../../components/ui/States';
+import { EmptyState, ErrorState, LoadingState, PaginationBar, StatusChip } from '../../components/ui/States';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest, downloadProtectedFile, setTokens } from '../../lib/api';
-import { formatBytes, formatCurrency, formatDate } from '../../lib/format';
-import type { AccountActivityItem, DocumentItem, ProjectItem, User } from '../../types';
+import { formatBytes, formatCurrency, formatDate, humanizeStatus } from '../../lib/format';
+import type { AccountActivityItem, DocumentItem, PaginationMeta, ProjectItem, User } from '../../types';
 
 export function PortalDashboardPage() {
   const { user } = useAuth();
@@ -193,40 +193,116 @@ export function PortalDashboardPage() {
 
 export function PortalProjectsPage() {
   const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const p = new URLSearchParams({ page: String(page), page_size: '20' });
+      if (q.trim()) p.set('q', q.trim());
+      if (statusFilter) p.set('status', statusFilter);
+      if (priorityFilter) p.set('priority', priorityFilter);
+      const r = await apiRequest<{ items: ProjectItem[]; meta: PaginationMeta }>(`/api/v1/projects?${p}`);
+      setProjects(r.items);
+      setMeta(r.meta);
+    } catch (e: any) {
+      setError(e.message || 'Failed to load projects.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, q, statusFilter, priorityFilter]);
+
   useEffect(() => {
-    apiRequest<{ items: ProjectItem[] }>('/api/v1/projects')
-      .then((r) => setProjects(r.items))
-      .catch((e: any) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+    void load();
+  }, [load]);
+
+  const hasFilters = Boolean(q.trim() || statusFilter || priorityFilter);
+  const clearFilters = () => {
+    setQ('');
+    setStatusFilter('');
+    setPriorityFilter('');
+    setPage(1);
+  };
 
   return (
     <div>
       <SeoHead title="My Projects" noIndex />
       <div className="page-title-row"><div><h1>My Projects</h1><p className="text-muted mb-0">Live project progress, milestones, assigned tasks, and private documents.</p></div></div>
-      {loading ? <LoadingState /> : error ? <ErrorState message={error} /> : projects.length === 0 ? (
-        <EmptyState icon="workspaces" title="No projects yet" description="Submit an enquiry or approve a quotation to start your first project." action={<Link to="/contact" className="btn btn-filled btn-sm">Start Enquiry</Link>} />
-      ) : (
-        <div className="grid grid-2">
-          {projects.map((p) => (
-            <Link key={p.id} to={`/portal/projects/${p.id}`} className="card card-hover">
-              <div className="flex justify-between items-center mb-2">
-                <span className="chip chip-primary">{p.project_code}</span>
-                <StatusChip status={p.status} />
-              </div>
-              <h3 style={{ fontSize: '1.18rem' }}>{p.title}</h3>
-              <p className="text-sm text-muted">{p.description || 'No summary added yet.'}</p>
-              <div className="flex justify-between text-xs mb-1">
-                <span>Paid {formatCurrency(p.paid_amount, p.currency)} / {formatCurrency(p.budget_amount, p.currency)}</span>
-                <strong>{p.progress_percent}%</strong>
-              </div>
-              <div className="progress-track"><div className="progress-fill" style={{ width: `${p.progress_percent}%` }} /></div>
-            </Link>
+      <div className="toolbar" role="search" aria-label="Search and filter projects">
+        <input
+          type="search"
+          className="input"
+          aria-label="Search projects"
+          placeholder="Search project code or title..."
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setPage(1); }}
+        />
+        <select
+          className="select"
+          aria-label="Filter projects by status"
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+        >
+          <option value="">All Statuses</option>
+          {['planning', 'in_progress', 'on_hold', 'review', 'completed', 'cancelled'].map((s) => (
+            <option key={s} value={s}>{humanizeStatus(s)}</option>
           ))}
-        </div>
+        </select>
+        <select
+          className="select"
+          aria-label="Filter projects by priority"
+          value={priorityFilter}
+          onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
+        >
+          <option value="">All Priorities</option>
+          {['low', 'medium', 'high', 'urgent'].map((s) => (
+            <option key={s} value={s}>{humanizeStatus(s)}</option>
+          ))}
+        </select>
+        {hasFilters && (
+          <button type="button" className="btn btn-text btn-sm" onClick={clearFilters}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
+      </div>
+      {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : projects.length === 0 ? (
+        <EmptyState
+          icon="workspaces"
+          title={hasFilters ? 'No matching projects' : 'No projects yet'}
+          description={hasFilters ? 'Try adjusting your search or filter selections.' : 'Submit an enquiry or approve a quotation to start your first project.'}
+          action={hasFilters
+            ? <button type="button" className="btn btn-outlined btn-sm" onClick={clearFilters}>Clear Filters</button>
+            : <Link to="/contact" className="btn btn-filled btn-sm">Start Enquiry</Link>}
+        />
+      ) : (
+        <>
+          <div className="grid grid-2">
+            {projects.map((p) => (
+              <Link key={p.id} to={`/portal/projects/${p.id}`} className="card card-hover">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="chip chip-primary">{p.project_code}</span>
+                  <StatusChip status={p.status} />
+                </div>
+                <h3 style={{ fontSize: '1.18rem' }}>{p.title}</h3>
+                <p className="text-sm text-muted">{p.description || 'No summary added yet.'}</p>
+                <div className="flex justify-between text-xs mb-1">
+                  <span>Paid {formatCurrency(p.paid_amount, p.currency)} / {formatCurrency(p.budget_amount, p.currency)}</span>
+                  <strong>{p.progress_percent}%</strong>
+                </div>
+                <div className="progress-track"><div className="progress-fill" style={{ width: `${p.progress_percent}%` }} /></div>
+              </Link>
+            ))}
+          </div>
+          <PaginationBar meta={meta} onPageChange={setPage} />
+        </>
       )}
     </div>
   );
@@ -361,13 +437,26 @@ export function PortalProjectDetailPage() {
 export function PortalDocumentsPage() {
   const { showToast } = useToast();
   const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [q, setQ] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { const r = await apiRequest<{ items: DocumentItem[] }>('/api/v1/documents'); setDocs(r.items); }
-    finally { setLoading(false); }
-  }, []);
+    setError('');
+    try {
+      const p = new URLSearchParams();
+      if (q.trim()) p.set('q', q.trim());
+      if (categoryFilter) p.set('category', categoryFilter);
+      const r = await apiRequest<{ items: DocumentItem[] }>(`/api/v1/documents${p.toString() ? `?${p}` : ''}`);
+      setDocs(r.items);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load documents.');
+    } finally {
+      setLoading(false);
+    }
+  }, [q, categoryFilter]);
   useEffect(() => { void load(); }, [load]);
 
   const upload = async (file: File) => {
@@ -381,6 +470,12 @@ export function PortalDocumentsPage() {
     } catch (err: any) { showToast(err.message, 'error'); }
   };
 
+  const hasFilters = Boolean(q.trim() || categoryFilter);
+  const clearFilters = () => {
+    setQ('');
+    setCategoryFilter('');
+  };
+
   return (
     <div>
       <SeoHead title="My Documents" noIndex />
@@ -392,16 +487,49 @@ export function PortalDocumentsPage() {
           <input type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
         </label>
       </div>
-      {loading ? <LoadingState /> : docs.length === 0 ? (
-        <EmptyState icon="folder_open" title="No documents yet" description="Upload project briefs, logos, or legal files safely here." />
+      <div className="toolbar" role="search" aria-label="Search and filter documents">
+        <input
+          type="search"
+          className="input"
+          aria-label="Search documents"
+          placeholder="Search file name or title..."
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <select
+          className="select"
+          aria-label="Filter documents by category"
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+        >
+          <option value="">All Categories</option>
+          {['project_file', 'brief', 'contract', 'invoice', 'other'].map((c) => (
+            <option key={c} value={c}>{humanizeStatus(c)}</option>
+          ))}
+        </select>
+        {hasFilters && (
+          <button type="button" className="btn btn-text btn-sm" onClick={clearFilters}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
+      </div>
+      {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : docs.length === 0 ? (
+        <EmptyState
+          icon="folder_open"
+          title={hasFilters ? 'No matching documents' : 'No documents yet'}
+          description={hasFilters ? 'Try adjusting your search or category filter.' : 'Upload project briefs, logos, or legal files safely here.'}
+          action={hasFilters ? <button type="button" className="btn btn-outlined btn-sm" onClick={clearFilters}>Clear Filters</button> : undefined}
+        />
       ) : (
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>File</th><th>Size</th><th>Uploaded</th><th>Action</th></tr></thead>
+            <thead><tr><th>File</th><th>Category</th><th>Size</th><th>Uploaded</th><th>Action</th></tr></thead>
             <tbody>
               {docs.map((d) => (
                 <tr key={d.id}>
                   <td className="font-semibold">{d.title}</td>
+                  <td><span className="chip">{humanizeStatus(d.category || 'project_file')}</span></td>
                   <td>{formatBytes(d.size_bytes)}</td>
                   <td>{formatDate(d.created_at)}</td>
                   <td><button type="button" className="btn btn-outlined btn-sm" onClick={() => void downloadProtectedFile(`/api/v1/documents/${d.id}/download`, d.original_name)}>Download</button></td>

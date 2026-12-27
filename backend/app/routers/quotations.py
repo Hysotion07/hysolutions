@@ -44,6 +44,28 @@ def _as_utc(value: Any) -> datetime | None:
     return None
 
 
+class _DeleteBlockedError(Exception):
+    def __init__(self, quote_number: str, blockers: list[str], payments_count: int) -> None:
+        self.quote_number = quote_number
+        self.blockers = blockers
+        self.payments_count = payments_count
+
+
+async def _format_payment_breakdown(db: Any, quotation_id: str) -> str:
+    try:
+        rows = await db.payments.find({"quotation_id": quotation_id}, {"status": 1}).to_list(length=500)
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    counts: dict[str, int] = {}
+    for row in rows:
+        st = str(row.get("status") or "unknown").replace("_", " ")
+        counts[st] = counts.get(st, 0) + 1
+    parts = [f"{count} {label}" for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+    return f" ({', '.join(parts)})"
+
+
 async def _find_quotation_links(db: Any, quotation_id: str, existing: dict[str, Any]) -> dict[str, Any]:
     paid_amount = float(existing.get("paid_amount") or 0.0)
     payments_count = await db.payments.count_documents({"quotation_id": quotation_id})
@@ -171,6 +193,7 @@ async def _issue_draft_quotation(
 @router.get("")
 async def list_quotations(
     status_filter: str = Query(default="", alias="status"),
+    customer_id: str = Query(default=""),
     q: str = Query(default=""),
     include_deleted: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
@@ -188,6 +211,8 @@ async def list_quotations(
             return {"items": [], "meta": build_pagination_meta(0, page, page_size)}
         query["status"] = status_filter if status_filter else {"$ne": "draft"}
     else:
+        if customer_id.strip():
+            query["customer_id"] = customer_id.strip()
         if not include_deleted:
             query["is_deleted"] = {"$ne": True}
         if status_filter:
@@ -579,10 +604,7 @@ async def delete_quotation(
             tx_links = await _find_quotation_links(tx, quotation_id, tx_existing)
             tx_blockers = _collect_delete_blockers(tx_existing, tx_links)
             if tx_blockers:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Cannot delete {tx_existing['quote_number']} because it has {', '.join(tx_blockers)}. History and financial records must be preserved.",
-                )
+                raise _DeleteBlockedError(tx_existing["quote_number"], tx_blockers, tx_links["payments_count"])
             tx_now = utc_now()
             await tx.quotations.update_one(
                 {"_id": oid},
@@ -600,7 +622,19 @@ async def delete_quotation(
             )
             return tx_existing, tx_status
 
-        existing, current_status = await db.run_in_transaction(_delete_quotation_tx)
+        try:
+            existing, current_status = await db.run_in_transaction(_delete_quotation_tx)
+        except _DeleteBlockedError as blocked:
+            enriched_blockers = list(blocked.blockers)
+            if blocked.payments_count > 0:
+                breakdown = await _format_payment_breakdown(db, quotation_id)
+                if breakdown:
+                    target_label = f"{blocked.payments_count} linked payment(s)"
+                    enriched_blockers = [f"{b}{breakdown}" if b == target_label else b for b in enriched_blockers]
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Cannot delete {blocked.quote_number} because it has {', '.join(enriched_blockers)}. History and financial records must be preserved.",
+            )
     else:
         existing = await db.quotations.find_one({"_id": oid})
         if not existing:
@@ -618,6 +652,11 @@ async def delete_quotation(
         links = await _find_quotation_links(db, quotation_id, existing)
         blockers = _collect_delete_blockers(existing, links)
         if blockers:
+            if links["payments_count"] > 0:
+                breakdown = await _format_payment_breakdown(db, quotation_id)
+                if breakdown:
+                    target_label = f"{links['payments_count']} linked payment(s)"
+                    blockers = [f"{b}{breakdown}" if b == target_label else b for b in blockers]
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Cannot delete {existing['quote_number']} because it has {', '.join(blockers)}. History and financial records must be preserved.",

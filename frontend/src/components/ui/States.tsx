@@ -103,10 +103,12 @@ export function ProtectedRoute({
   children,
   requireStaff = false,
   permission,
+  anyPermission,
 }: {
   children: React.ReactNode;
   requireStaff?: boolean;
   permission?: string;
+  anyPermission?: string[];
 }) {
   const { user, loading, can } = useAuth();
   const location = useLocation();
@@ -131,6 +133,17 @@ export function ProtectedRoute({
           icon="lock"
           title="Permission Required"
           description={`Your role (${humanizeStatus(user.role)}) does not have access to this module (${permission}).`}
+        />
+      </div>
+    );
+  }
+  if (anyPermission && anyPermission.length > 0 && !anyPermission.some((p) => can(p))) {
+    return (
+      <div className="app-content">
+        <EmptyState
+          icon="lock"
+          title="Permission Required"
+          description={`Your role (${humanizeStatus(user.role)}) does not have access to this module.`}
         />
       </div>
     );

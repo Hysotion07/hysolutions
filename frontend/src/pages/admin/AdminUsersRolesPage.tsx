@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { PasswordInput } from '../../components/ui/PasswordInput';
@@ -175,26 +176,36 @@ export function AdminUsersPage() {
                     </td>
                     <td>{formatDate(u.created_at)}</td>
                     <td>
-                      {can('users:write') && (
-                        <div className="flex gap-2">
-                          <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(u)}>Edit</button>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            disabled={!canDeleteUser(u)}
-                            title={
-                              u.id === currentUser?.id
-                                ? 'You cannot delete your own account'
-                                : u.role === 'super_admin' && currentUser?.role !== 'super_admin'
-                                  ? 'Only Super Admin can delete a Super Admin account'
-                                  : `Delete ${u.email}`
-                            }
-                            onClick={() => setDeleteTarget(u)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex gap-2 wrap">
+                        <Link
+                          to={`/admin/history?type=${u.is_staff ? 'staff' : 'customers'}&userId=${encodeURIComponent(u.id)}`}
+                          className="btn btn-tonal btn-sm"
+                          title={`Check history for ${u.full_name}`}
+                        >
+                          <Icon name="history" size={16} />
+                          History
+                        </Link>
+                        {can('users:write') && (
+                          <>
+                            <button type="button" className="btn btn-outlined btn-sm" onClick={() => openEdit(u)}>Edit</button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              disabled={!canDeleteUser(u)}
+                              title={
+                                u.id === currentUser?.id
+                                  ? 'You cannot delete your own account'
+                                  : u.role === 'super_admin' && currentUser?.role !== 'super_admin'
+                                    ? 'Only Super Admin can delete a Super Admin account'
+                                    : `Delete ${u.email}`
+                              }
+                              onClick={() => setDeleteTarget(u)}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

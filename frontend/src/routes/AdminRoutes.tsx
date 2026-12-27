@@ -29,13 +29,27 @@ import {
   AdminSeoPage,
 } from '../pages/admin/AdminSettingsPages';
 import { AdminSupportPage } from '../pages/admin/AdminSupportPage';
+import { AdminHistoryPage } from '../pages/admin/AdminHistoryPage';
 import { AdminRolesPage, AdminUsersPage } from '../pages/admin/AdminUsersRolesPage';
+
+const HISTORY_READ_PERMS = [
+  'users:read',
+  'audit:read',
+  'enquiries:read',
+  'quotations:read',
+  'projects:read',
+  'payments:read',
+  'invoices:read',
+  'tickets:read',
+  'documents:read',
+];
 
 const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
     items: [
       { to: '/admin', label: 'Analytics', icon: 'analytics', end: true, permission: 'dashboard:read' },
+      { to: '/admin/history', label: 'Check History', icon: 'history', anyPermission: HISTORY_READ_PERMS },
       { to: '/admin/notifications', label: 'Notifications', icon: 'notifications' },
     ],
   },
@@ -94,6 +108,7 @@ export default function AdminRoutes() {
       <Route element={<DashboardLayout title="Admin Console" groups={ADMIN_NAV_GROUPS} notificationsPath="/admin/notifications" />}>
         <Route index element={<ProtectedRoute requireStaff permission="dashboard:read"><AdminDashboardPage /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute requireStaff permission="users:read"><AdminUsersPage /></ProtectedRoute>} />
+        <Route path="history" element={<ProtectedRoute requireStaff anyPermission={HISTORY_READ_PERMS}><AdminHistoryPage /></ProtectedRoute>} />
         <Route path="roles" element={<ProtectedRoute requireStaff permission="roles:read"><AdminRolesPage /></ProtectedRoute>} />
         <Route path="services" element={<ProtectedRoute requireStaff permission="services:write"><AdminServicesPage /></ProtectedRoute>} />
         <Route path="packages" element={<ProtectedRoute requireStaff permission="packages:write"><AdminPackagesPage /></ProtectedRoute>} />

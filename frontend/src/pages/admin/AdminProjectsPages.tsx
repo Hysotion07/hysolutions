@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest, downloadProtectedFile } from '../../lib/api';
 import { formatBytes, formatCurrency, formatDate, humanizeStatus } from '../../lib/format';
-import type { DocumentItem, EligibleProjectManager, MilestoneItem, PaginationMeta, ProjectItem, TaskItem, User } from '../../types';
+import type { DocumentItem, EligibleProjectManager, HistorySubject, MilestoneItem, PaginationMeta, ProjectItem, TaskItem, User } from '../../types';
 
 function toDateInput(value?: string | null): string {
   return value ? String(value).slice(0, 10) : '';
@@ -28,8 +28,10 @@ export function AdminProjectsPage() {
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
   const [managerFilter, setManagerFilter] = useState('');
   const [includeDeleted, setIncludeDeleted] = useState(false);
+  const [filterCustomers, setFilterCustomers] = useState<HistorySubject[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
   const [eligibleManagers, setEligibleManagers] = useState<EligibleProjectManager[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +46,7 @@ export function AdminProjectsPage() {
     try {
       const p = new URLSearchParams({ page: String(page), page_size: '20' });
       if (statusFilter) p.set('status', statusFilter);
+      if (customerFilter) p.set('customer_id', customerFilter);
       if (managerFilter) p.set('manager_id', managerFilter);
       if (q.trim()) p.set('q', q.trim());
       if (includeDeleted) p.set('include_deleted', 'true');
@@ -55,11 +58,17 @@ export function AdminProjectsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, managerFilter, q, includeDeleted]);
+  }, [page, statusFilter, customerFilter, managerFilter, q, includeDeleted]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
+      .then((r) => setFilterCustomers(r.items || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!canWrite) return;
@@ -129,8 +138,9 @@ export function AdminProjectsPage() {
         )}
       </div>
 
-      <div className="toolbar">
+      <div className="toolbar" role="search" aria-label="Search and filter projects">
         <input
+          type="search"
           className="input"
           aria-label="Search projects"
           placeholder="Search code, title, customer..."
@@ -146,6 +156,17 @@ export function AdminProjectsPage() {
           <option value="">All Statuses</option>
           {['planning', 'in_progress', 'on_hold', 'review', 'completed', 'cancelled'].map((s) => (
             <option key={s} value={s}>{s.replace('_', ' ')}</option>
+          ))}
+        </select>
+        <select
+          className="select"
+          aria-label="Filter projects by customer"
+          value={customerFilter}
+          onChange={(e) => { setCustomerFilter(e.target.value); setPage(1); }}
+        >
+          <option value="">All Customers</option>
+          {filterCustomers.map((c) => (
+            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
           ))}
         </select>
         {canWrite && (
@@ -170,6 +191,12 @@ export function AdminProjectsPage() {
           />
           Show deleted
         </label>
+        {(q.trim() || statusFilter || customerFilter || managerFilter || includeDeleted) && (
+          <button type="button" className="btn btn-text btn-sm" onClick={() => { setQ(''); setStatusFilter(''); setCustomerFilter(''); setManagerFilter(''); setIncludeDeleted(false); setPage(1); }}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
       </div>
 
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : projects.length === 0 ? (

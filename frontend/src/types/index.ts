@@ -260,6 +260,8 @@ export interface QuotationItem {
   deleted_by_email?: string | null;
   delete_reason?: string;
   previous_status?: string | null;
+  linked_payment_counts?: Record<string, number>;
+  staff_actions?: string[];
   milestones?: Array<{ title: string; description?: string; amount?: number; order?: number }>;
   created_at: string;
 }
@@ -326,7 +328,9 @@ export interface PaymentItem {
   customer_name: string;
   customer_email: string;
   quotation_id?: string | null;
+  quote_number?: string;
   project_id?: string | null;
+  project_code?: string;
   invoice_id?: string | null;
   payment_type: string;
   description: string;
@@ -478,6 +482,7 @@ export interface AuditLogItem {
   action: string;
   resource_type: string;
   resource_id?: string;
+  actor_id?: string;
   actor_email: string;
   actor_role: string;
   summary: string;
@@ -664,4 +669,53 @@ export interface ResendAudienceInfo {
   suppressed_contacts: number;
   segments: Array<{ id: string; name: string; created_at?: string }>;
   remote_error?: string | null;
+}
+
+export interface HistorySubject {
+  id: string;
+  full_name: string;
+  email: string;
+  company_name?: string;
+  role: string;
+  is_staff: boolean;
+  is_active: boolean;
+}
+
+export interface UserHistorySummary {
+  total_enquiries?: number | null;
+  total_quotations?: number | null;
+  total_projects?: number | null;
+  managed_projects_count?: number | null;
+  assigned_tasks_count?: number | null;
+  total_payments?: number | null;
+  paid_payments_count?: number | null;
+  pending_payments_count?: number | null;
+  failed_payments_count?: number | null;
+  total_paid_amount?: number | null;
+  total_refunded_amount?: number | null;
+  initiated_refunds_count?: number | null;
+  total_invoices?: number | null;
+  total_tickets?: number | null;
+  total_documents?: number | null;
+  audit_events_count?: number | null;
+}
+
+export interface UserHistoryResponse {
+  user: User;
+  history_type: 'customer' | 'staff';
+  allowed_sections: string[];
+  summary: UserHistorySummary;
+  sections: {
+    enquiries?: EnquiryItem[];
+    quotations?: QuotationItem[];
+    projects?: ProjectItem[];
+    managed_projects?: ProjectItem[];
+    assigned_tasks?: TaskItem[];
+    payments?: PaymentItem[];
+    refunds?: RefundItem[];
+    invoices?: InvoiceItem[];
+    tickets?: TicketItem[];
+    documents?: DocumentItem[];
+    audit_logs?: AuditLogItem[];
+  };
 }

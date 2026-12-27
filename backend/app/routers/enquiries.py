@@ -112,6 +112,7 @@ async def submit_enquiry(
 @router.get("")
 async def list_enquiries(
     status_filter: str = Query(default="", alias="status"),
+    customer_id: str = Query(default=""),
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -119,8 +120,10 @@ async def list_enquiries(
 ) -> dict[str, object]:
     db = get_db()
     query: dict[str, object] = {}
-    if user.is_staff and user.has_permission("enquiries:read"):
-        pass
+    is_staff_reader = user.is_staff and user.has_permission("enquiries:read")
+    if is_staff_reader:
+        if customer_id.strip():
+            query["customer_id"] = customer_id.strip()
     else:
         query["customer_id"] = user.id
 

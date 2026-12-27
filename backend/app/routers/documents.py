@@ -32,6 +32,8 @@ async def _load_parent_project_for_doc(db, project_id: str | None) -> dict | Non
 async def list_documents(
     project_id: str = Query(default=""),
     category: str = Query(default=""),
+    customer_id: str = Query(default=""),
+    q: str = Query(default=""),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     db = get_db()
@@ -40,6 +42,8 @@ async def list_documents(
     if not is_staff_reader:
         query["customer_id"] = user.id
         query["visibility"] = "private"
+    elif customer_id.strip():
+        query["customer_id"] = customer_id.strip()
     if project_id:
         query["project_id"] = project_id
     if category:
@@ -53,6 +57,14 @@ async def list_documents(
         deleted_project_ids = {str(p["_id"]) for p in deleted_projects}
         if deleted_project_ids:
             docs = [d for d in docs if not d.get("project_id") or str(d.get("project_id")) not in deleted_project_ids]
+    needle = q.strip().lower()
+    if needle:
+        docs = [
+            d for d in docs
+            if needle in str(d.get("title", "")).lower()
+            or needle in str(d.get("original_name", "")).lower()
+            or needle in str(d.get("category", "")).lower()
+        ]
     return {"items": serialize_list(docs)}
 
 

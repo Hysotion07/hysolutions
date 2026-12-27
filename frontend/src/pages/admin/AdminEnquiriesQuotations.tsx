@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { SeoHead } from '../../components/ui/SeoHead';
@@ -7,15 +8,17 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../lib/api';
 import { formatCurrency, formatDate } from '../../lib/format';
-import type { EnquiryItem, LineItem, PaginationMeta, QuotationItem, User } from '../../types';
+import type { EnquiryItem, HistorySubject, LineItem, PaginationMeta, QuotationItem, User } from '../../types';
 
 export function AdminEnquiriesPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
   const [items, setItems] = useState<EnquiryItem[]>([]);
+  const [customers, setCustomers] = useState<HistorySubject[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -28,15 +31,21 @@ export function AdminEnquiriesPage() {
     try {
       const p = new URLSearchParams({ page: String(page), page_size: '20' });
       if (statusFilter) p.set('status', statusFilter);
+      if (customerFilter) p.set('customer_id', customerFilter);
       if (q) p.set('q', q);
       const res = await apiRequest<{ items: EnquiryItem[]; meta: PaginationMeta }>(`/api/v1/enquiries?${p}`);
       setItems(res.items);
       setMeta(res.meta);
     } catch (err: any) { setError(err.message); }
     finally { setLoading(false); }
-  }, [page, statusFilter, q]);
+  }, [page, statusFilter, customerFilter, q]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
+      .then((r) => setCustomers(r.items || []))
+      .catch(() => {});
+  }, []);
 
   const saveReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,12 +67,22 @@ export function AdminEnquiriesPage() {
       <div className="page-title-row">
         <div><h1>Enquiries</h1><p className="text-muted mb-0">Review incoming project requests and move qualified leads to quotations.</p></div>
       </div>
-      <div className="toolbar">
-        <input className="input" placeholder="Search ref, name, subject..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <select className="select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+      <div className="toolbar" role="search" aria-label="Search and filter enquiries">
+        <input type="search" className="input" aria-label="Search enquiries" placeholder="Search ref, name, subject..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <select className="select" aria-label="Filter enquiries by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="">All Statuses</option>
           {['new', 'in_review', 'qualified', 'quoted', 'closed', 'archived'].map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
         </select>
+        <select className="select" aria-label="Filter enquiries by customer" value={customerFilter} onChange={(e) => { setCustomerFilter(e.target.value); setPage(1); }}>
+          <option value="">All Customers</option>
+          {customers.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+        </select>
+        {(q || statusFilter || customerFilter) && (
+          <button type="button" className="btn btn-text btn-sm" onClick={() => { setQ(''); setStatusFilter(''); setCustomerFilter(''); setPage(1); }}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
       </div>
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : items.length === 0 ? (
         <EmptyState icon="forum" title="No enquiries yet" description="Submissions from the public Contact page appear here immediately." />
@@ -113,7 +132,17 @@ export function AdminEnquiriesPage() {
               <label>Internal Review Notes (hidden from customer)</label>
               <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
-            <div className="flex gap-2 justify-end">
+            <div className="flex gap-2 justify-end wrap">
+              {selected.customer_id && (
+                <Link
+                  to={`/admin/history?type=customers&userId=${encodeURIComponent(selected.customer_id)}`}
+                  className="btn btn-tonal"
+                  onClick={() => setSelected(null)}
+                >
+                  <Icon name="history" size={16} />
+                  Customer History
+                </Link>
+              )}
               <button type="button" className="btn btn-outlined" onClick={() => setSelected(null)}>Close</button>
               {can('enquiries:write') && <button type="submit" className="btn btn-filled">Update Enquiry</button>}
             </div>
@@ -193,12 +222,14 @@ export function AdminQuotationsPage() {
   const canWrite = can('quotations:write');
 
   const [items, setItems] = useState<QuotationItem[]>([]);
+  const [filterCustomers, setFilterCustomers] = useState<HistorySubject[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
   const [enquiries, setEnquiries] = useState<EnquiryItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -223,6 +254,7 @@ export function AdminQuotationsPage() {
     try {
       const p = new URLSearchParams({ page: String(page), page_size: '20' });
       if (statusFilter) p.set('status', statusFilter);
+      if (customerFilter) p.set('customer_id', customerFilter);
       if (q.trim()) p.set('q', q.trim());
       if (includeDeleted) p.set('include_deleted', 'true');
       const res = await apiRequest<{ items: QuotationItem[]; meta: PaginationMeta }>(`/api/v1/quotations?${p}`);
@@ -233,11 +265,17 @@ export function AdminQuotationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, q, includeDeleted]);
+  }, [page, statusFilter, customerFilter, q, includeDeleted]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
+      .then((r) => setFilterCustomers(r.items || []))
+      .catch(() => {});
+  }, []);
 
   const openCreate = async () => {
     setEditingQuote(null);
@@ -481,8 +519,9 @@ export function AdminQuotationsPage() {
         )}
       </div>
 
-      <div className="toolbar">
+      <div className="toolbar" role="search" aria-label="Search and filter quotations">
         <input
+          type="search"
           className="input"
           aria-label="Search quotations"
           placeholder="Search quote #, title, customer..."
@@ -500,6 +539,17 @@ export function AdminQuotationsPage() {
             <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
           ))}
         </select>
+        <select
+          className="select"
+          aria-label="Filter quotations by customer"
+          value={customerFilter}
+          onChange={(e) => { setCustomerFilter(e.target.value); setPage(1); }}
+        >
+          <option value="">All Customers</option>
+          {filterCustomers.map((c) => (
+            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+          ))}
+        </select>
         <label className="flex items-center gap-2 text-sm" style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -508,6 +558,12 @@ export function AdminQuotationsPage() {
           />
           Show deleted
         </label>
+        {(q.trim() || statusFilter || customerFilter || includeDeleted) && (
+          <button type="button" className="btn btn-text btn-sm" onClick={() => { setQ(''); setStatusFilter(''); setCustomerFilter(''); setIncludeDeleted(false); setPage(1); }}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
       </div>
 
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : items.length === 0 ? (
@@ -957,6 +1013,26 @@ export function AdminQuotationsPage() {
               </div>
             )}
             <div className="flex gap-2 justify-end wrap">
+              {viewing.customer_id && (
+                <Link
+                  to={`/admin/history?type=customers&userId=${encodeURIComponent(viewing.customer_id)}`}
+                  className="btn btn-outlined"
+                  onClick={() => setViewing(null)}
+                >
+                  <Icon name="history" size={16} />
+                  Customer History
+                </Link>
+              )}
+              {can('payments:read') && (
+                <Link
+                  to={`/admin/payments?quotation_id=${encodeURIComponent(viewing.id)}`}
+                  className="btn btn-outlined"
+                  onClick={() => setViewing(null)}
+                >
+                  <Icon name="payments" size={16} />
+                  Linked Payments
+                </Link>
+              )}
               <button type="button" className="btn btn-outlined" onClick={() => setViewing(null)}>Close</button>
               {viewing.is_deleted && canWrite && (
                 <button type="button" className="btn btn-tonal" disabled={busy} onClick={() => void restoreQuote(viewing)}>

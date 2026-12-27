@@ -104,6 +104,8 @@ async def list_eligible_project_managers(
 @router.get("/projects")
 async def list_projects(
     status_filter: str = Query(default="", alias="status"),
+    priority: str = Query(default=""),
+    customer_id: str = Query(default=""),
     manager_id: str = Query(default=""),
     q: str = Query(default=""),
     include_deleted: bool = Query(default=False),
@@ -118,6 +120,8 @@ async def list_projects(
         query["customer_id"] = user.id
         query["is_deleted"] = {"$ne": True}
     else:
+        if customer_id.strip():
+            query["customer_id"] = customer_id.strip()
         if not include_deleted:
             query["is_deleted"] = {"$ne": True}
         if manager_id == "unassigned":
@@ -126,9 +130,14 @@ async def list_projects(
             query["manager_id"] = manager_id
     if status_filter:
         query["status"] = status_filter
+    if priority:
+        query["priority"] = priority
     if q:
         rx = safe_regex(q)
-        query["$or"] = [{"project_code": rx}, {"title": rx}, {"customer_name": rx}]
+        or_fields = [{"project_code": rx}, {"title": rx}, {"customer_name": rx}]
+        if is_staff_reader:
+            or_fields.append({"customer_email": rx})
+        query["$or"] = or_fields
 
     total = await db.projects.count_documents(query)
     docs = await db.projects.find(query).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(length=page_size)

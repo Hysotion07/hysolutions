@@ -45,26 +45,83 @@ payment_limiter = rate_limit_dependency(
 # -------------------- PAYMENTS --------------------
 
 
+async def _enrich_payments_with_refs(db: Any, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    items = serialize_list(docs)
+    if not items:
+        return items
+    quote_ids = {str(p["quotation_id"]) for p in items if p.get("quotation_id")}
+    project_ids = {str(p["project_id"]) for p in items if p.get("project_id")}
+
+    quote_map: dict[str, str] = {}
+    if quote_ids:
+        q_oids = []
+        for qid in quote_ids:
+            try:
+                q_oids.append(parse_object_id(qid, "quotation"))
+            except HTTPException:
+                pass
+        if q_oids:
+            q_docs = await db.quotations.find({"_id": {"$in": q_oids}}, {"quote_number": 1}).to_list(length=len(q_oids))
+            quote_map = {str(q["_id"]): str(q.get("quote_number", "")) for q in q_docs}
+
+    project_map: dict[str, str] = {}
+    if project_ids:
+        p_oids = []
+        for pid in project_ids:
+            try:
+                p_oids.append(parse_object_id(pid, "project"))
+            except HTTPException:
+                pass
+        if p_oids:
+            p_docs = await db.projects.find({"_id": {"$in": p_oids}}, {"project_code": 1}).to_list(length=len(p_oids))
+            project_map = {str(p["_id"]): str(p.get("project_code", "")) for p in p_docs}
+
+    for item in items:
+        if item.get("quotation_id"):
+            item["quote_number"] = quote_map.get(str(item["quotation_id"]), "")
+        if item.get("project_id"):
+            item["project_code"] = project_map.get(str(item["project_id"]), "")
+    return items
+
+
 @router.get("/payments")
 async def list_payments(
     status_filter: str = Query(default="", alias="status"),
+    customer_id: str = Query(default=""),
+    quotation_id: str = Query(default=""),
+    project_id: str = Query(default=""),
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     db = get_db()
+    is_staff_reader = user.is_staff and user.has_permission("payments:read")
     query: dict[str, object] = {}
-    if not (user.is_staff and user.has_permission("payments:read")):
+    if not is_staff_reader:
         query["customer_id"] = user.id
+    elif customer_id.strip():
+        query["customer_id"] = customer_id.strip()
+    if quotation_id.strip():
+        query["quotation_id"] = quotation_id.strip()
+    if project_id.strip():
+        query["project_id"] = project_id.strip()
     if status_filter:
         query["status"] = status_filter
     if q:
         rx = safe_regex(q)
-        query["$or"] = [{"payment_number": rx}, {"cf_order_id_local": rx}, {"customer_email": rx}, {"description": rx}]
+        query["$or"] = [
+            {"payment_number": rx},
+            {"cf_order_id_local": rx},
+            {"cf_payment_id": rx},
+            {"customer_name": rx},
+            {"customer_email": rx},
+            {"description": rx},
+            {"payment_type": rx},
+        ]
     total = await db.payments.count_documents(query)
     docs = await db.payments.find(query).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(length=page_size)
-    return {"items": serialize_list(docs), "meta": build_pagination_meta(total, page, page_size)}
+    return {"items": await _enrich_payments_with_refs(db, docs), "meta": build_pagination_meta(total, page, page_size)}
 
 
 @router.post("/payments/orders", status_code=status.HTTP_201_CREATED, dependencies=[Depends(payment_limiter)])
@@ -460,13 +517,29 @@ async def cashfree_webhook(request: Request) -> dict[str, object]:
 
 
 @router.get("/refunds")
-async def list_refunds(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
+async def list_refunds(
+    status_filter: str = Query(default="", alias="status"),
+    customer_id: str = Query(default=""),
+    q: str = Query(default=""),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
     db = get_db()
+    is_staff_reader = user.is_staff and user.has_permission("payments:read")
     query: dict[str, object] = {}
-    if not (user.is_staff and user.has_permission("payments:read")):
+    if not is_staff_reader:
         query["customer_id"] = user.id
-    docs = await db.refunds.find(query).sort("created_at", -1).to_list(length=100)
-    return {"items": serialize_list(docs)}
+    elif customer_id.strip():
+        query["customer_id"] = customer_id.strip()
+    if status_filter:
+        query["status"] = status_filter
+    if q:
+        rx = safe_regex(q)
+        query["$or"] = [{"refund_id_local": rx}, {"payment_number": rx}, {"customer_name": rx}, {"reason": rx}]
+    total = await db.refunds.count_documents(query)
+    docs = await db.refunds.find(query).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(length=page_size)
+    return {"items": serialize_list(docs), "meta": build_pagination_meta(total, page, page_size)}
 
 
 @router.post("/payments/{payment_id}/refunds", status_code=status.HTTP_201_CREATED)
@@ -569,21 +642,37 @@ async def create_refund(
 @router.get("/invoices")
 async def list_invoices(
     status_filter: str = Query(default="", alias="status"),
+    customer_id: str = Query(default=""),
+    project_id: str = Query(default=""),
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     db = get_db()
+    is_staff_reader = user.is_staff and user.has_permission("invoices:read")
     query: dict[str, object] = {}
-    if not (user.is_staff and user.has_permission("invoices:read")):
+    if not is_staff_reader:
         query["customer_id"] = user.id
-        query["status"] = {"$ne": "draft"}
-    if status_filter:
-        query["status"] = status_filter
+        if status_filter == "draft":
+            return {"items": [], "meta": build_pagination_meta(0, page, page_size)}
+        query["status"] = status_filter if status_filter else {"$ne": "draft"}
+    else:
+        if customer_id.strip():
+            query["customer_id"] = customer_id.strip()
+        if status_filter:
+            query["status"] = status_filter
+    if project_id.strip():
+        query["project_id"] = project_id.strip()
     if q:
         rx = safe_regex(q)
-        query["$or"] = [{"invoice_number": rx}, {"customer_name": rx}, {"customer_email": rx}]
+        query["$or"] = [
+            {"invoice_number": rx},
+            {"customer_name": rx},
+            {"customer_email": rx},
+            {"project_code": rx},
+            {"payment_reference": rx},
+        ]
     total = await db.invoices.count_documents(query)
     docs = await db.invoices.find(query).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(length=page_size)
     return {"items": serialize_list(docs), "meta": build_pagination_meta(total, page, page_size)}

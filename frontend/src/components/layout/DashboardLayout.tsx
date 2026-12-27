@@ -14,6 +14,7 @@ export interface NavGroup {
     icon: string;
     end?: boolean;
     permission?: string;
+    anyPermission?: string[];
   }>;
 }
 
@@ -103,7 +104,11 @@ export function DashboardLayout({
 
         <nav style={{ flex: 1 }}>
           {groups.map((group) => {
-            const visibleItems = group.items.filter((item) => !item.permission || can(item.permission));
+            const visibleItems = group.items.filter(
+              (item) =>
+                (!item.permission || can(item.permission)) &&
+                (!item.anyPermission || item.anyPermission.some((p) => can(p)))
+            );
             if (visibleItems.length === 0) return null;
             return (
               <div key={group.label}>

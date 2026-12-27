@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { SeoHead } from '../../components/ui/SeoHead';
@@ -6,8 +7,8 @@ import { EmptyState, ErrorState, LoadingState, StatusChip } from '../../componen
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
-import type { TicketItem } from '../../types';
+import { formatDate, formatDateTime, humanizeStatus } from '../../lib/format';
+import type { HistorySubject, TicketItem } from '../../types';
 
 export function AdminSupportPage() {
   const { can } = useAuth();
@@ -15,10 +16,13 @@ export function AdminSupportPage() {
   const canWrite = can('tickets:write');
 
   const [tickets, setTickets] = useState<TicketItem[]>([]);
+  const [customers, setCustomers] = useState<HistorySubject[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [reply, setReply] = useState('');
   const [isInternal, setIsInternal] = useState(false);
@@ -38,6 +42,8 @@ export function AdminSupportPage() {
       const p = new URLSearchParams({ page_size: '50' });
       if (statusFilter) p.set('status', statusFilter);
       if (priorityFilter) p.set('priority', priorityFilter);
+      if (categoryFilter) p.set('category', categoryFilter);
+      if (customerFilter) p.set('customer_id', customerFilter);
       if (q.trim()) p.set('q', q.trim());
       if (includeDeleted) p.set('include_deleted', 'true');
       const r = await apiRequest<{ items: TicketItem[] }>(`/api/v1/tickets?${p}`);
@@ -47,11 +53,17 @@ export function AdminSupportPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, priorityFilter, q, includeDeleted]);
+  }, [statusFilter, priorityFilter, categoryFilter, customerFilter, q, includeDeleted]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
+      .then((r) => setCustomers(r.items || []))
+      .catch(() => {});
+  }, []);
 
   const sendReply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,8 +142,9 @@ export function AdminSupportPage() {
         </div>
       </div>
 
-      <div className="toolbar">
+      <div className="toolbar" role="search" aria-label="Search and filter support tickets">
         <input
+          type="search"
           className="input"
           aria-label="Search tickets"
           placeholder="Search ticket #, subject, customer..."
@@ -141,19 +154,37 @@ export function AdminSupportPage() {
         <select className="select" aria-label="Filter tickets by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">All Statuses</option>
           {['open', 'in_progress', 'waiting_customer', 'resolved', 'closed'].map((s) => (
-            <option key={s} value={s}>{s.replace('_', ' ')}</option>
+            <option key={s} value={s}>{humanizeStatus(s)}</option>
           ))}
         </select>
         <select className="select" aria-label="Filter tickets by priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
           <option value="">All Priorities</option>
           {['low', 'medium', 'high', 'urgent'].map((p) => (
-            <option key={p} value={p}>{p}</option>
+            <option key={p} value={p}>{humanizeStatus(p)}</option>
+          ))}
+        </select>
+        <select className="select" aria-label="Filter tickets by category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+          <option value="">All Categories</option>
+          {['general', 'technical', 'billing', 'project', 'feature_request'].map((c) => (
+            <option key={c} value={c}>{humanizeStatus(c)}</option>
+          ))}
+        </select>
+        <select className="select" aria-label="Filter tickets by customer" value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)}>
+          <option value="">All Customers</option>
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
           ))}
         </select>
         <label className="flex items-center gap-2 text-sm" style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}>
           <input type="checkbox" checked={includeDeleted} onChange={(e) => setIncludeDeleted(e.target.checked)} />
           Show deleted
         </label>
+        {(q.trim() || statusFilter || priorityFilter || categoryFilter || customerFilter || includeDeleted) && (
+          <button type="button" className="btn btn-text btn-sm" onClick={() => { setQ(''); setStatusFilter(''); setPriorityFilter(''); setCategoryFilter(''); setCustomerFilter(''); setIncludeDeleted(false); }}>
+            <Icon name="close" size={16} />
+            Clear
+          </button>
+        )}
       </div>
 
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : tickets.length === 0 ? (
@@ -220,7 +251,12 @@ export function AdminSupportPage() {
                 <div className="flex justify-between items-start wrap gap-2 mb-4" style={{ borderBottom: '1px solid var(--md-outline-variant)', paddingBottom: 12 }}>
                   <div>
                     <div className="text-xs text-muted">{selected.ticket_number} · {selected.customer_email}</div>
-                    <h3 className="mb-0" style={{ fontSize: '1.15rem' }}>{selected.subject}</h3>
+                    <h3 className="mb-1" style={{ fontSize: '1.15rem' }}>{selected.subject}</h3>
+                    {selected.customer_id && (
+                      <Link to={`/admin/history?type=customers&userId=${encodeURIComponent(selected.customer_id)}`} className="text-xs font-medium">
+                        View customer history →
+                      </Link>
+                    )}
                   </div>
                   {canWrite && !selected.is_deleted && (
                     <div className="flex gap-2 wrap items-center">

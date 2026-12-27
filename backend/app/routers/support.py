@@ -26,6 +26,8 @@ router = APIRouter(prefix="/api/v1", tags=["Support & Notifications"])
 async def list_tickets(
     status_filter: str = Query(default="", alias="status"),
     priority: str = Query(default=""),
+    category: str = Query(default=""),
+    customer_id: str = Query(default=""),
     q: str = Query(default=""),
     include_deleted: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
@@ -38,15 +40,23 @@ async def list_tickets(
     if not is_staff_reader:
         query["customer_id"] = user.id
         query["is_deleted"] = {"$ne": True}
-    elif not include_deleted:
-        query["is_deleted"] = {"$ne": True}
+    else:
+        if customer_id.strip():
+            query["customer_id"] = customer_id.strip()
+        if not include_deleted:
+            query["is_deleted"] = {"$ne": True}
     if status_filter:
         query["status"] = status_filter
     if priority:
         query["priority"] = priority
+    if category:
+        query["category"] = category
     if q:
         rx = safe_regex(q)
-        query["$or"] = [{"ticket_number": rx}, {"subject": rx}, {"customer_name": rx}]
+        or_fields = [{"ticket_number": rx}, {"subject": rx}, {"customer_name": rx}]
+        if is_staff_reader:
+            or_fields.append({"customer_email": rx})
+        query["$or"] = or_fields
     total = await db.support_tickets.count_documents(query)
     docs = await db.support_tickets.find(query).sort("updated_at", -1).skip((page - 1) * page_size).limit(page_size).to_list(length=page_size)
     items = serialize_list(docs)
