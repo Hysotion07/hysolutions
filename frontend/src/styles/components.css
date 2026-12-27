@@ -418,6 +418,11 @@
   border-color: var(--md-tertiary);
   box-shadow: var(--hy-focus-ring);
 }
+.select option,
+.select optgroup {
+  background-color: var(--md-surface-container-lowest);
+  color: var(--md-on-surface);
+}
 input[type='file'] {
   font-size: var(--md-body-sm);
   color: var(--md-on-surface-variant);

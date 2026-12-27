@@ -7,8 +7,9 @@ import { EmptyState, ErrorState, LoadingState, PaginationBar, StatusChip } from 
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest, downloadProtectedFile } from '../../lib/api';
+import { fetchCustomerOptions, formatCustomerLabel, mergeCustomerOptions, type CustomerOption } from '../../lib/customers';
 import { formatBytes, formatCurrency, formatDate, humanizeStatus } from '../../lib/format';
-import type { DocumentItem, EligibleProjectManager, HistorySubject, MilestoneItem, PaginationMeta, ProjectItem, TaskItem, User } from '../../types';
+import type { DocumentItem, EligibleProjectManager, MilestoneItem, PaginationMeta, ProjectItem, TaskItem, User } from '../../types';
 
 function toDateInput(value?: string | null): string {
   return value ? String(value).slice(0, 10) : '';
@@ -22,6 +23,7 @@ export function AdminProjectsPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
   const canWrite = can('projects:write');
+  const canReadUsers = can('users:read');
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
@@ -31,8 +33,8 @@ export function AdminProjectsPage() {
   const [customerFilter, setCustomerFilter] = useState('');
   const [managerFilter, setManagerFilter] = useState('');
   const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [filterCustomers, setFilterCustomers] = useState<HistorySubject[]>([]);
-  const [customers, setCustomers] = useState<User[]>([]);
+  const [filterCustomers, setFilterCustomers] = useState<CustomerOption[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [eligibleManagers, setEligibleManagers] = useState<EligibleProjectManager[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -53,6 +55,7 @@ export function AdminProjectsPage() {
       const res = await apiRequest<{ items: ProjectItem[]; meta: PaginationMeta }>(`/api/v1/projects?${p}`);
       setProjects(res.items);
       setMeta(res.meta);
+      setFilterCustomers((prev) => mergeCustomerOptions(prev, res.items));
     } catch (err: any) {
       setError(err.message || 'Failed to load projects.');
     } finally {
@@ -65,10 +68,10 @@ export function AdminProjectsPage() {
   }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setFilterCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setFilterCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   useEffect(() => {
     if (!canWrite) return;
@@ -79,11 +82,11 @@ export function AdminProjectsPage() {
 
   const openCreate = async () => {
     try {
-      const [cRes, mRes] = await Promise.all([
-        apiRequest<{ items: User[] }>('/api/v1/users?type=customers&page_size=100').catch(() => ({ items: [] })),
+      const [cList, mRes] = await Promise.all([
+        fetchCustomerOptions(canReadUsers),
         apiRequest<{ items: EligibleProjectManager[] }>('/api/v1/projects/eligible-managers').catch(() => ({ items: [] })),
       ]);
-      setCustomers(cRes.items);
+      setCustomers(mergeCustomerOptions(cList, projects));
       setEligibleManagers(mRes.items);
     } catch { /* ignore */ }
     setOpen(true);
@@ -166,7 +169,7 @@ export function AdminProjectsPage() {
         >
           <option value="">All Customers</option>
           {filterCustomers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         {canWrite && (
@@ -273,8 +276,11 @@ export function AdminProjectsPage() {
           <div className="field"><label>Customer *</label>
             <select className="select" required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
               <option value="">Select customer...</option>
-              {customers.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+              {(customers.length > 0 ? customers : filterCustomers).map((c) => <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>)}
             </select>
+            {customers.length === 0 && filterCustomers.length === 0 && (
+              <span className="field-hint">No customer accounts found yet. Add a customer in Users &amp; Staff first.</span>
+            )}
           </div>
           <div className="field"><label>Title *</label><input className="input" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
           <div className="field"><label>Description</label><textarea className="textarea" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>

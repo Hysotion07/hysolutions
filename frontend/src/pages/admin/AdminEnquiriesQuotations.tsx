@@ -7,14 +7,16 @@ import { EmptyState, ErrorState, LoadingState, PaginationBar, StatusChip } from 
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../lib/api';
+import { fetchCustomerOptions, formatCustomerLabel, mergeCustomerOptions, type CustomerOption } from '../../lib/customers';
 import { formatCurrency, formatDate } from '../../lib/format';
-import type { EnquiryItem, HistorySubject, LineItem, PaginationMeta, QuotationItem, User } from '../../types';
+import type { EnquiryItem, LineItem, PaginationMeta, QuotationItem } from '../../types';
 
 export function AdminEnquiriesPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
+  const canReadUsers = can('users:read');
   const [items, setItems] = useState<EnquiryItem[]>([]);
-  const [customers, setCustomers] = useState<HistorySubject[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
@@ -36,16 +38,17 @@ export function AdminEnquiriesPage() {
       const res = await apiRequest<{ items: EnquiryItem[]; meta: PaginationMeta }>(`/api/v1/enquiries?${p}`);
       setItems(res.items);
       setMeta(res.meta);
+      setCustomers((prev) => mergeCustomerOptions(prev, res.items));
     } catch (err: any) { setError(err.message); }
     finally { setLoading(false); }
   }, [page, statusFilter, customerFilter, q]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   const saveReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,7 +78,7 @@ export function AdminEnquiriesPage() {
         </select>
         <select className="select" aria-label="Filter enquiries by customer" value={customerFilter} onChange={(e) => { setCustomerFilter(e.target.value); setPage(1); }}>
           <option value="">All Customers</option>
-          {customers.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+          {customers.map((c) => <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>)}
         </select>
         {(q || statusFilter || customerFilter) && (
           <button type="button" className="btn btn-text btn-sm" onClick={() => { setQ(''); setStatusFilter(''); setCustomerFilter(''); setPage(1); }}>
@@ -133,16 +136,6 @@ export function AdminEnquiriesPage() {
               <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
             <div className="flex gap-2 justify-end wrap">
-              {selected.customer_id && (
-                <Link
-                  to={`/admin/history?type=customers&userId=${encodeURIComponent(selected.customer_id)}`}
-                  className="btn btn-tonal"
-                  onClick={() => setSelected(null)}
-                >
-                  <Icon name="history" size={16} />
-                  Customer History
-                </Link>
-              )}
               <button type="button" className="btn btn-outlined" onClick={() => setSelected(null)}>Close</button>
               {can('enquiries:write') && <button type="submit" className="btn btn-filled">Update Enquiry</button>}
             </div>
@@ -220,10 +213,11 @@ export function AdminQuotationsPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
   const canWrite = can('quotations:write');
+  const canReadUsers = can('users:read');
 
   const [items, setItems] = useState<QuotationItem[]>([]);
-  const [filterCustomers, setFilterCustomers] = useState<HistorySubject[]>([]);
-  const [customers, setCustomers] = useState<User[]>([]);
+  const [filterCustomers, setFilterCustomers] = useState<CustomerOption[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [enquiries, setEnquiries] = useState<EnquiryItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
@@ -260,6 +254,7 @@ export function AdminQuotationsPage() {
       const res = await apiRequest<{ items: QuotationItem[]; meta: PaginationMeta }>(`/api/v1/quotations?${p}`);
       setItems(res.items);
       setMeta(res.meta);
+      setFilterCustomers((prev) => mergeCustomerOptions(prev, res.items));
     } catch (err: any) {
       setError(err.message || 'Failed to load quotations.');
     } finally {
@@ -272,21 +267,21 @@ export function AdminQuotationsPage() {
   }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setFilterCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setFilterCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   const openCreate = async () => {
     setEditingQuote(null);
     setForm({ ...EMPTY_QUOTE_FORM, items: [{ description: '', quantity: 1, unit_price: 0 }], milestones: [] });
     setActionError('');
     try {
-      const [cRes, eRes] = await Promise.all([
-        apiRequest<{ items: User[] }>('/api/v1/users?type=customers&page_size=100').catch(() => ({ items: [] })),
+      const [cList, eRes] = await Promise.all([
+        fetchCustomerOptions(canReadUsers),
         apiRequest<{ items: EnquiryItem[] }>('/api/v1/enquiries?page_size=50').catch(() => ({ items: [] })),
       ]);
-      setCustomers(cRes.items);
+      setCustomers(mergeCustomerOptions(cList, items));
       setEnquiries(eRes.items);
     } catch { /* ignore */ }
     setEditorOpen(true);
@@ -547,7 +542,7 @@ export function AdminQuotationsPage() {
         >
           <option value="">All Customers</option>
           {filterCustomers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         <label className="flex items-center gap-2 text-sm" style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}>
@@ -724,8 +719,11 @@ export function AdminQuotationsPage() {
                 <label>Customer *</label>
                 <select className="select" required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
                   <option value="">Select customer...</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+                  {(customers.length > 0 ? customers : filterCustomers).map((c) => <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>)}
                 </select>
+                {customers.length === 0 && filterCustomers.length === 0 && (
+                  <span className="field-hint">No customer accounts found yet. Add a customer in Users &amp; Staff first.</span>
+                )}
               </div>
               <div className="field">
                 <label>Linked Enquiry (optional)</label>
@@ -1013,16 +1011,6 @@ export function AdminQuotationsPage() {
               </div>
             )}
             <div className="flex gap-2 justify-end wrap">
-              {viewing.customer_id && (
-                <Link
-                  to={`/admin/history?type=customers&userId=${encodeURIComponent(viewing.customer_id)}`}
-                  className="btn btn-outlined"
-                  onClick={() => setViewing(null)}
-                >
-                  <Icon name="history" size={16} />
-                  Customer History
-                </Link>
-              )}
               {can('payments:read') && (
                 <Link
                   to={`/admin/payments?quotation_id=${encodeURIComponent(viewing.id)}`}

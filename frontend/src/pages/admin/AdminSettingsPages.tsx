@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { SeoHead } from '../../components/ui/SeoHead';
 import { EmptyState, LoadingState, PaginationBar } from '../../components/ui/States';
@@ -250,14 +250,6 @@ export function AdminAuditLogsPage() {
                     <td>
                       <div>{l.actor_email}</div>
                       <div className="text-xs text-muted">{l.actor_role}</div>
-                      {l.actor_id && l.actor_id !== 'system' && l.actor_id !== 'public' && (
-                        <Link
-                          to={`/admin/history?type=${l.actor_role === 'customer' ? 'customers' : 'staff'}&userId=${encodeURIComponent(l.actor_id)}`}
-                          className="text-xs"
-                        >
-                          Check history →
-                        </Link>
-                      )}
                     </td>
                     <td>{l.summary}</td>
                     <td className="text-xs">{l.ip_address || '—'}</td>

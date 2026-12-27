@@ -7,16 +7,18 @@ import { EmptyState, ErrorState, LoadingState, PaginationBar, StatusChip } from 
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest, downloadProtectedFile } from '../../lib/api';
+import { fetchCustomerOptions, formatCustomerLabel, mergeCustomerOptions, type CustomerOption } from '../../lib/customers';
 import { formatCurrency, formatDate, humanizeStatus } from '../../lib/format';
-import type { HistorySubject, InvoiceItem, PaginationMeta, PaymentItem, RefundItem, User } from '../../types';
+import type { InvoiceItem, PaginationMeta, PaymentItem, RefundItem } from '../../types';
 
 export function AdminPaymentsPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
+  const canReadUsers = can('users:read');
   const [params, setParams] = useSearchParams();
   const [items, setItems] = useState<PaymentItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [customers, setCustomers] = useState<HistorySubject[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState(params.get('q') || '');
   const [statusFilter, setStatusFilter] = useState(params.get('status') || '');
@@ -41,16 +43,17 @@ export function AdminPaymentsPage() {
       const res = await apiRequest<{ items: PaymentItem[]; meta: PaginationMeta }>(`/api/v1/payments?${p}`);
       setItems(res.items);
       setMeta(res.meta);
+      setCustomers((prev) => mergeCustomerOptions(prev, res.items));
     } catch (err: any) { setError(err.message); }
     finally { setLoading(false); }
   }, [page, q, statusFilter, customerFilter, quotationFilter, projectFilter]);
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   const hasFilters = Boolean(q.trim() || statusFilter || customerFilter || quotationFilter || projectFilter);
   const clearFilters = () => {
@@ -117,7 +120,7 @@ export function AdminPaymentsPage() {
         >
           <option value="">All Customers</option>
           {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         {quotationFilter && (
@@ -197,11 +200,6 @@ export function AdminPaymentsPage() {
                     <td><StatusChip status={p.status} /></td>
                     <td>
                       <div className="flex gap-2 wrap">
-                        {p.customer_id && (
-                          <Link to={`/admin/history?type=customers&userId=${encodeURIComponent(p.customer_id)}`} className="btn btn-outlined btn-sm">
-                            History
-                          </Link>
-                        )}
                         {p.status === 'pending' && (
                           <button type="button" className="btn btn-tonal btn-sm" onClick={() => void verify(p.id)}>Verify</button>
                         )}
@@ -237,9 +235,11 @@ export function AdminPaymentsPage() {
 }
 
 export function AdminRefundsPage() {
+  const { can } = useAuth();
+  const canReadUsers = can('users:read');
   const [items, setItems] = useState<RefundItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [customers, setCustomers] = useState<HistorySubject[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -270,10 +270,10 @@ export function AdminRefundsPage() {
   }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setCustomers(list);
+    });
+  }, [canReadUsers]);
 
   const hasFilters = Boolean(q.trim() || statusFilter || customerFilter);
   const clearFilters = () => {
@@ -315,7 +315,7 @@ export function AdminRefundsPage() {
         >
           <option value="">All Customers</option>
           {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         {hasFilters && (
@@ -362,10 +362,11 @@ export function AdminRefundsPage() {
 export function AdminInvoicesPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
+  const canReadUsers = can('users:read');
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [customers, setCustomers] = useState<HistorySubject[]>([]);
-  const [modalCustomers, setModalCustomers] = useState<User[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [modalCustomers, setModalCustomers] = useState<CustomerOption[]>([]);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -386,6 +387,7 @@ export function AdminInvoicesPage() {
       const r = await apiRequest<{ items: InvoiceItem[]; meta: PaginationMeta }>(`/api/v1/invoices?${p}`);
       setItems(r.items);
       setMeta(r.meta);
+      setCustomers((prev) => mergeCustomerOptions(prev, r.items));
     } catch (err: any) {
       setError(err.message || 'Failed to load invoices.');
     } finally { setLoading(false); }
@@ -393,13 +395,14 @@ export function AdminInvoicesPage() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   const openCreate = async () => {
-    try { const c = await apiRequest<{ items: User[] }>('/api/v1/users?type=customers&page_size=100'); setModalCustomers(c.items); } catch { /* ignore */ }
+    const list = await fetchCustomerOptions(canReadUsers);
+    setModalCustomers(mergeCustomerOptions(list, items));
     setOpen(true);
   };
 
@@ -467,7 +470,7 @@ export function AdminInvoicesPage() {
         >
           <option value="">All Customers</option>
           {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         {hasFilters && (
@@ -500,16 +503,9 @@ export function AdminInvoicesPage() {
                     <td><StatusChip status={inv.status} /></td>
                     <td>{formatDate(inv.issue_date)}</td>
                     <td>
-                      <div className="flex gap-2 wrap">
-                        {inv.customer_id && (
-                          <Link to={`/admin/history?type=customers&userId=${encodeURIComponent(inv.customer_id)}`} className="btn btn-outlined btn-sm">
-                            History
-                          </Link>
-                        )}
-                        <button type="button" className="btn btn-outlined btn-sm" onClick={() => void downloadProtectedFile(`/api/v1/invoices/${inv.id}/pdf`, `${inv.invoice_number}.pdf`)}>
-                          <Icon name="download" size={16} />PDF
-                        </button>
-                      </div>
+                      <button type="button" className="btn btn-outlined btn-sm" onClick={() => void downloadProtectedFile(`/api/v1/invoices/${inv.id}/pdf`, `${inv.invoice_number}.pdf`)}>
+                        <Icon name="download" size={16} />PDF
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -524,8 +520,13 @@ export function AdminInvoicesPage() {
           <div className="field"><label>Customer *</label>
             <select className="select" required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
               <option value="">Select customer...</option>
-              {(modalCustomers.length > 0 ? modalCustomers : customers).map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+              {(modalCustomers.length > 0 ? modalCustomers : customers).map((c) => (
+                <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
+              ))}
             </select>
+            {modalCustomers.length === 0 && customers.length === 0 && (
+              <span className="field-hint">No customer accounts found yet. Register or add a customer first.</span>
+            )}
           </div>
           <div className="field"><label>Description *</label><input className="input" required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
           <div className="form-row">

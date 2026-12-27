@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
 import { SeoHead } from '../../components/ui/SeoHead';
@@ -7,16 +6,18 @@ import { EmptyState, ErrorState, LoadingState, StatusChip } from '../../componen
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../lib/api';
+import { fetchCustomerOptions, formatCustomerLabel, mergeCustomerOptions, type CustomerOption } from '../../lib/customers';
 import { formatDate, formatDateTime, humanizeStatus } from '../../lib/format';
-import type { HistorySubject, TicketItem } from '../../types';
+import type { TicketItem } from '../../types';
 
 export function AdminSupportPage() {
   const { can } = useAuth();
   const { showToast } = useToast();
   const canWrite = can('tickets:write');
+  const canReadUsers = can('users:read');
 
   const [tickets, setTickets] = useState<TicketItem[]>([]);
-  const [customers, setCustomers] = useState<HistorySubject[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -48,6 +49,7 @@ export function AdminSupportPage() {
       if (includeDeleted) p.set('include_deleted', 'true');
       const r = await apiRequest<{ items: TicketItem[] }>(`/api/v1/tickets?${p}`);
       setTickets(r.items);
+      setCustomers((prev) => mergeCustomerOptions(prev, r.items));
     } catch (err: any) {
       setError(err.message || 'Failed to load tickets.');
     } finally {
@@ -60,10 +62,10 @@ export function AdminSupportPage() {
   }, [load]);
 
   useEffect(() => {
-    apiRequest<{ items: HistorySubject[] }>('/api/v1/history/subjects?type=customers&limit=100')
-      .then((r) => setCustomers(r.items || []))
-      .catch(() => {});
-  }, []);
+    void fetchCustomerOptions(canReadUsers).then((list) => {
+      if (list.length > 0) setCustomers((prev) => mergeCustomerOptions(list, prev.map((c) => ({ customer_id: c.id, customer_name: c.full_name, customer_email: c.email }))));
+    });
+  }, [canReadUsers]);
 
   const sendReply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,7 +174,7 @@ export function AdminSupportPage() {
         <select className="select" aria-label="Filter tickets by customer" value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)}>
           <option value="">All Customers</option>
           {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>
+            <option key={c.id} value={c.id}>{formatCustomerLabel(c)}</option>
           ))}
         </select>
         <label className="flex items-center gap-2 text-sm" style={{ whiteSpace: 'nowrap', cursor: 'pointer' }}>
@@ -251,12 +253,7 @@ export function AdminSupportPage() {
                 <div className="flex justify-between items-start wrap gap-2 mb-4" style={{ borderBottom: '1px solid var(--md-outline-variant)', paddingBottom: 12 }}>
                   <div>
                     <div className="text-xs text-muted">{selected.ticket_number} · {selected.customer_email}</div>
-                    <h3 className="mb-1" style={{ fontSize: '1.15rem' }}>{selected.subject}</h3>
-                    {selected.customer_id && (
-                      <Link to={`/admin/history?type=customers&userId=${encodeURIComponent(selected.customer_id)}`} className="text-xs font-medium">
-                        View customer history →
-                      </Link>
-                    )}
+                    <h3 className="mb-0" style={{ fontSize: '1.15rem' }}>{selected.subject}</h3>
                   </div>
                   {canWrite && !selected.is_deleted && (
                     <div className="flex gap-2 wrap items-center">
