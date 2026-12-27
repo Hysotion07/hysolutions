@@ -179,6 +179,7 @@ export interface BlogPost {
   status: 'draft' | 'published';
   published_at?: string | null;
   created_at?: string;
+  order?: number;
   seo_title?: string;
   seo_description?: string;
 }

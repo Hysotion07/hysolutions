@@ -387,6 +387,7 @@ class BlogPayload(BaseModel):
     author_name: str = Field(default="HY Solution Team", max_length=100)
     read_time_minutes: int = Field(default=5, ge=1, le=60)
     status: Literal["draft", "published"] = "draft"
+    order: int = 0
     seo_title: str = Field(default="", max_length=160)
     seo_description: str = Field(default="", max_length=320)
 
@@ -404,6 +405,10 @@ class TestimonialPayload(BaseModel):
 
 class SiteContentUpdatePayload(BaseModel):
     data: dict[str, Any]
+
+
+class CatalogReorderPayload(BaseModel):
+    ordered_ids: list[str] = Field(min_length=1, max_length=200)
 
 
 # ---------------- Enquiries & Quotations ----------------

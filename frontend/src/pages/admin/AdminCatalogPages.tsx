@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Modal } from '../../components/ui/Modal';
+import { ReorderControls, useDragReorder } from '../../components/ui/ReorderControls';
 import { SeoHead } from '../../components/ui/SeoHead';
 import { EmptyState, ErrorState, LoadingState, StatusChip } from '../../components/ui/States';
 import { useSite } from '../../context/SiteContext';
@@ -43,6 +44,21 @@ export function AdminServicesPage() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  const persistOrder = useCallback(async (ordered: ServiceItem[]) => {
+    try {
+      await apiRequest('/api/v1/services/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ordered_ids: ordered.map((x) => x.id) }),
+      });
+      showToast('Services order saved.', 'success');
+      void reloadSite();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save order.', 'error');
+      throw err;
+    }
+  }, [showToast, reloadSite]);
+  const drag = useDragReorder(items, setItems, persistOrder);
 
   const openEdit = (s?: ServiceItem) => {
     setEditingId(s?.id || null);
@@ -94,7 +110,7 @@ export function AdminServicesPage() {
     <div>
       <SeoHead title="Services Management" noIndex />
       <div className="page-title-row">
-        <div><h1>Services</h1><p className="text-muted mb-0">Manage published capabilities shown on the public website.</p></div>
+        <div><h1>Services</h1><p className="text-muted mb-0">Manage published capabilities shown on the public website. Drag rows (or use arrows) to reorder.</p></div>
         <button type="button" className="btn btn-filled" onClick={() => openEdit()}><Icon name="add" size={18} />Add Service</button>
       </div>
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : items.length === 0 ? (
@@ -102,10 +118,13 @@ export function AdminServicesPage() {
       ) : (
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Service</th><th>Category</th><th>Starting Price</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th style={{ width: 92 }}>Order</th><th>Service</th><th>Category</th><th>Starting Price</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {items.map((s) => (
-                <tr key={s.id}>
+              {items.map((s, idx) => (
+                <tr key={s.id} {...drag.getDragProps(s, idx)} className={drag.getDragClassName(s.id)}>
+                  <td>
+                    <ReorderControls label={s.title} index={idx} total={items.length} disabled={drag.savingOrder} onMove={(d) => drag.moveItem(idx, d)} />
+                  </td>
                   <td><div className="font-semibold">{s.title}</div><div className="text-xs text-muted">/{s.slug}</div></td>
                   <td><span className="chip">{s.category}</span></td>
                   <td>{s.starting_price != null ? formatCurrency(s.starting_price, s.currency) : 'Custom'}</td>
@@ -189,6 +208,21 @@ export function AdminPackagesPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const persistOrder = useCallback(async (ordered: PackageItem[]) => {
+    try {
+      await apiRequest('/api/v1/packages/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ordered_ids: ordered.map((x) => x.id) }),
+      });
+      showToast('Packages order saved.', 'success');
+      void reloadSite();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save order.', 'error');
+      throw err;
+    }
+  }, [showToast, reloadSite]);
+  const drag = useDragReorder(items, setItems, persistOrder);
+
   const openEdit = (p?: PackageItem) => {
     setEditingId(p?.id || null);
     setForm({
@@ -225,19 +259,24 @@ export function AdminPackagesPage() {
     <div>
       <SeoHead title="Pricing & Packages" noIndex />
       <div className="page-title-row">
-        <div><h1>Pricing &amp; Packages</h1><p className="text-muted mb-0">Configure public packages displayed on /pricing.</p></div>
+        <div><h1>Pricing &amp; Packages</h1><p className="text-muted mb-0">Configure public packages displayed on /pricing. Drag cards (or use arrows) to reorder.</p></div>
         <button type="button" className="btn btn-filled" onClick={() => openEdit()}><Icon name="add" size={18} />Add Package</button>
       </div>
       {loading ? <LoadingState /> : items.length === 0 ? (
         <EmptyState icon="sell" title="No packages yet" description="Create your first pricing package." />
       ) : (
         <div className="grid grid-3">
-          {items.map((p) => (
-            <div key={p.id} className={`card flex-col ${p.is_popular ? 'card-featured' : 'card-hover'}`}>
-              <div className="flex justify-between items-center mb-2">
-                <h3 className="mb-0" style={{ fontSize: '1.15rem' }}>{p.name}</h3>
+          {items.map((p, idx) => (
+            <div
+              key={p.id}
+              {...drag.getDragProps(p, idx)}
+              className={`card flex-col ${p.is_popular ? 'card-featured' : 'card-hover'} ${drag.getDragClassName(p.id)}`}
+            >
+              <div className="flex justify-between items-center gap-2 mb-2">
+                <ReorderControls label={p.name} index={idx} total={items.length} disabled={drag.savingOrder} onMove={(d) => drag.moveItem(idx, d)} />
                 {p.is_popular && <span className="chip chip-primary"><Icon name="star" size={13} filled />Popular</span>}
               </div>
+              <h3 className="mb-1" style={{ fontSize: '1.15rem' }}>{p.name}</h3>
               <div className="font-bold mb-2 tabular-nums" style={{ fontSize: '1.55rem', letterSpacing: '-0.025em' }}>{formatCurrency(p.price, p.currency)}</div>
               <p className="text-sm" style={{ flex: 1 }}>{p.tagline}</p>
               <div className="flex items-center justify-between gap-2 pt-2" style={{ borderTop: '1px solid var(--md-outline-variant)' }}>
@@ -290,7 +329,7 @@ export function AdminPortfolioPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: '', client_name: '', category: 'Web Platform', summary: '', challenge: '', solution: '',
-    outcomes: '', tech_stack: '', cover_image_url: '', live_url: '', completion_year: String(new Date().getFullYear()), featured: false, is_published: true,
+    outcomes: '', tech_stack: '', cover_image_url: '', live_url: '', completion_year: String(new Date().getFullYear()), featured: false, is_published: true, order: 0,
   });
 
   const load = useCallback(async () => {
@@ -302,6 +341,21 @@ export function AdminPortfolioPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const persistOrder = useCallback(async (ordered: PortfolioItem[]) => {
+    try {
+      await apiRequest('/api/v1/portfolio/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ordered_ids: ordered.map((x) => x.id) }),
+      });
+      showToast('Portfolio order saved.', 'success');
+      void reloadSite();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save order.', 'error');
+      throw err;
+    }
+  }, [showToast, reloadSite]);
+  const drag = useDragReorder(items, setItems, persistOrder);
+
   const openEdit = (p?: PortfolioItem) => {
     setEditingId(p?.id || null);
     setForm({
@@ -310,7 +364,7 @@ export function AdminPortfolioPage() {
       outcomes: (p?.outcomes || []).join('\n'), tech_stack: (p?.tech_stack || []).join(', '),
       cover_image_url: p?.cover_image_url || '', live_url: p?.live_url || '',
       completion_year: p?.completion_year || String(new Date().getFullYear()),
-      featured: p?.featured ?? false, is_published: p?.is_published ?? true,
+      featured: p?.featured ?? false, is_published: p?.is_published ?? true, order: p?.order ?? 0,
     });
     setOpen(true);
   };
@@ -345,7 +399,7 @@ export function AdminPortfolioPage() {
     <div>
       <SeoHead title="Portfolio Management" noIndex />
       <div className="page-title-row">
-        <div><h1>Portfolio</h1><p className="text-muted mb-0">Publish case studies and project showcases.</p></div>
+        <div><h1>Portfolio</h1><p className="text-muted mb-0">Publish case studies and project showcases. Drag rows (or use arrows) to reorder — featured items appear first.</p></div>
         <button type="button" className="btn btn-filled" onClick={() => openEdit()}><Icon name="add" size={18} />Add Case Study</button>
       </div>
       {loading ? <LoadingState /> : items.length === 0 ? (
@@ -353,11 +407,20 @@ export function AdminPortfolioPage() {
       ) : (
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Title</th><th>Category</th><th>Year</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th style={{ width: 92 }}>Order</th><th>Title</th><th>Category</th><th>Year</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {items.map((p) => (
-                <tr key={p.id}>
-                  <td><div className="font-semibold">{p.title}</div><div className="text-xs text-muted">{p.client_name}</div></td>
+              {items.map((p, idx) => (
+                <tr key={p.id} {...drag.getDragProps(p, idx)} className={drag.getDragClassName(p.id)}>
+                  <td>
+                    <ReorderControls label={p.title} index={idx} total={items.length} disabled={drag.savingOrder} onMove={(d) => drag.moveItem(idx, d)} />
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2 wrap">
+                      <span className="font-semibold">{p.title}</span>
+                      {p.featured && <span className="chip chip-primary"><Icon name="star" size={12} filled />Featured</span>}
+                    </div>
+                    <div className="text-xs text-muted">{p.client_name}</div>
+                  </td>
                   <td><span className="chip chip-secondary">{p.category}</span></td>
                   <td>{p.completion_year}</td>
                   <td><StatusChip status={p.is_published ? 'published' : 'draft'} /></td>
@@ -419,12 +482,13 @@ export function AdminPortfolioPage() {
 
 export function AdminBlogsPage() {
   const { showToast } = useToast();
+  const { reloadSite } = useSite();
   const [items, setItems] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
-    title: '', category: 'Engineering', excerpt: '', content: '', cover_image_url: '', tags: '', author_name: 'HY Solution Team', read_time_minutes: 5, status: 'published' as 'draft' | 'published',
+    title: '', category: 'Engineering', excerpt: '', content: '', cover_image_url: '', tags: '', author_name: 'HY Solution Team', read_time_minutes: 5, status: 'published' as 'draft' | 'published', order: 0,
   });
 
   const load = useCallback(async () => {
@@ -434,12 +498,27 @@ export function AdminBlogsPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const persistOrder = useCallback(async (ordered: BlogPost[]) => {
+    try {
+      await apiRequest('/api/v1/blogs/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ordered_ids: ordered.map((x) => x.id) }),
+      });
+      showToast('Blog order saved.', 'success');
+      void reloadSite();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save order.', 'error');
+      throw err;
+    }
+  }, [showToast, reloadSite]);
+  const drag = useDragReorder(items, setItems, persistOrder);
+
   const openEdit = (b?: BlogPost) => {
     setEditingId(b?.id || null);
     setForm({
       title: b?.title || '', category: b?.category || 'Engineering', excerpt: b?.excerpt || '',
       content: b?.content || '', cover_image_url: b?.cover_image_url || '', tags: (b?.tags || []).join(', '),
-      author_name: b?.author_name || 'HY Solution Team', read_time_minutes: b?.read_time_minutes || 5, status: b?.status || 'published',
+      author_name: b?.author_name || 'HY Solution Team', read_time_minutes: b?.read_time_minutes || 5, status: b?.status || 'published', order: b?.order ?? 0,
     });
     setOpen(true);
   };
@@ -449,11 +528,12 @@ export function AdminBlogsPage() {
     try {
       await apiRequest(editingId ? `/api/v1/blogs/${editingId}` : '/api/v1/blogs', {
         method: editingId ? 'PATCH' : 'POST',
-        body: JSON.stringify({ ...form, read_time_minutes: Number(form.read_time_minutes || 5), tags: form.tags.split(',').map((s) => s.trim()).filter(Boolean) }),
+        body: JSON.stringify({ ...form, read_time_minutes: Number(form.read_time_minutes || 5), tags: form.tags.split(',').map((s) => s.trim()).filter(Boolean), order: Number(form.order || 0) }),
       });
       showToast('Article saved.', 'success');
       setOpen(false);
       void load();
+      void reloadSite();
     } catch (err: any) { showToast(err.message, 'error'); }
   };
 
@@ -462,13 +542,14 @@ export function AdminBlogsPage() {
     await apiRequest(`/api/v1/blogs/${id}`, { method: 'DELETE' });
     showToast('Deleted.', 'success');
     void load();
+    void reloadSite();
   };
 
   return (
     <div>
       <SeoHead title="Blog Management" noIndex />
       <div className="page-title-row">
-        <div><h1>Blog</h1><p className="text-muted mb-0">Write and publish SEO-friendly articles included in sitemap.xml.</p></div>
+        <div><h1>Blog</h1><p className="text-muted mb-0">Write and publish SEO-friendly articles included in sitemap.xml. Drag rows (or use arrows) to reorder.</p></div>
         <button type="button" className="btn btn-filled" onClick={() => openEdit()}><Icon name="edit_note" size={18} />New Article</button>
       </div>
       {loading ? <LoadingState /> : items.length === 0 ? (
@@ -476,10 +557,13 @@ export function AdminBlogsPage() {
       ) : (
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Title</th><th>Category</th><th>Author</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th style={{ width: 92 }}>Order</th><th>Title</th><th>Category</th><th>Author</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {items.map((b) => (
-                <tr key={b.id}>
+              {items.map((b, idx) => (
+                <tr key={b.id} {...drag.getDragProps(b, idx)} className={drag.getDragClassName(b.id)}>
+                  <td>
+                    <ReorderControls label={b.title} index={idx} total={items.length} disabled={drag.savingOrder} onMove={(d) => drag.moveItem(idx, d)} />
+                  </td>
                   <td><div className="font-semibold">{b.title}</div><div className="text-xs text-muted">/{b.slug}</div></td>
                   <td><span className="chip">{b.category}</span></td>
                   <td>{b.author_name}</td>
@@ -539,7 +623,7 @@ export function AdminTestimonialsPage() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ author_name: '', role_title: '', company_name: '', quote: '', rating: 5, is_published: true });
+  const [form, setForm] = useState({ author_name: '', role_title: '', company_name: '', quote: '', rating: 5, is_published: true, order: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -548,9 +632,24 @@ export function AdminTestimonialsPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const persistOrder = useCallback(async (ordered: TestimonialItem[]) => {
+    try {
+      await apiRequest('/api/v1/testimonials/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ordered_ids: ordered.map((x) => x.id) }),
+      });
+      showToast('Testimonials order saved.', 'success');
+      void reloadSite();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save order.', 'error');
+      throw err;
+    }
+  }, [showToast, reloadSite]);
+  const drag = useDragReorder(items, setItems, persistOrder);
+
   const openEdit = (t?: TestimonialItem) => {
     setEditingId(t?.id || null);
-    setForm({ author_name: t?.author_name || '', role_title: t?.role_title || '', company_name: t?.company_name || '', quote: t?.quote || '', rating: t?.rating || 5, is_published: t?.is_published ?? true });
+    setForm({ author_name: t?.author_name || '', role_title: t?.role_title || '', company_name: t?.company_name || '', quote: t?.quote || '', rating: t?.rating || 5, is_published: t?.is_published ?? true, order: t?.order ?? 0 });
     setOpen(true);
   };
 
@@ -579,19 +678,20 @@ export function AdminTestimonialsPage() {
     <div>
       <SeoHead title="Testimonials" noIndex />
       <div className="page-title-row">
-        <div><h1>Testimonials</h1><p className="text-muted mb-0">Publish authentic customer endorsements for the homepage.</p></div>
+        <div><h1>Testimonials</h1><p className="text-muted mb-0">Publish authentic customer endorsements for the homepage. Drag cards (or use arrows) to reorder.</p></div>
         <button type="button" className="btn btn-filled" onClick={() => openEdit()}><Icon name="add" size={18} />Add Testimonial</button>
       </div>
       {loading ? <LoadingState /> : items.length === 0 ? (
         <EmptyState icon="reviews" title="No testimonials yet" description="Add verified client feedback to display on your homepage." />
       ) : (
         <div className="grid grid-3">
-          {items.map((t) => (
-            <div key={t.id} className="card flex-col">
-              <div className="flex justify-between mb-2">
+          {items.map((t, idx) => (
+            <div key={t.id} {...drag.getDragProps(t, idx)} className={`card flex-col ${drag.getDragClassName(t.id)}`}>
+              <div className="flex justify-between items-center gap-2 mb-2">
+                <ReorderControls label={t.author_name} index={idx} total={items.length} disabled={drag.savingOrder} onMove={(d) => drag.moveItem(idx, d)} />
                 <StatusChip status={t.is_published ? 'published' : 'draft'} />
-                <span className="text-sm font-semibold">{t.rating}/5 ★</span>
               </div>
+              <div className="text-xs font-semibold mb-2">{t.rating}/5 ★</div>
               <p className="text-sm" style={{ flex: 1 }}>"{t.quote}"</p>
               <div className="font-semibold text-sm">{t.author_name}</div>
               <div className="text-xs text-muted mb-3">{[t.role_title, t.company_name].filter(Boolean).join(' · ')}</div>

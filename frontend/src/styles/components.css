@@ -748,6 +748,96 @@ input[type='file']::file-selector-button:hover {
   box-shadow: var(--md-elevation-1);
 }
 
+/* Drag-and-Drop Reorder Controls */
+.drag-item {
+  transition: opacity var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+.drag-item.is-dragging {
+  opacity: 0.48;
+}
+tr.drag-item.is-drag-over > td {
+  background: color-mix(in srgb, var(--md-tertiary-container) 55%, var(--md-surface-container-lowest));
+  box-shadow: inset 0 2px 0 var(--md-tertiary);
+}
+.card.drag-item.is-drag-over,
+.arrange-row.drag-item.is-drag-over {
+  outline: 2px dashed var(--md-tertiary);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--md-tertiary-container) 36%, var(--md-surface-container-lowest));
+}
+.reorder-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-outline);
+  cursor: grab;
+  padding: 2px;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.reorder-pos {
+  min-width: 18px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--md-on-surface-variant);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.reorder-btns {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reorder-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+.reorder-btn:hover:not(:disabled) {
+  border-color: var(--md-tertiary);
+  color: var(--md-tertiary);
+  background: var(--md-tertiary-container);
+}
+.reorder-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.arrange-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.arrange-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-lowest);
+  cursor: grab;
+}
+.arrange-row:active {
+  cursor: grabbing;
+}
+
 /* FAQ Accordion */
 .faq-item {
   border: 1px solid var(--md-outline-variant);

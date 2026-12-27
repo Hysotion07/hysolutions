@@ -14,6 +14,7 @@ from app.db.mongo import get_db
 from app.db.utils import parse_object_id, safe_regex, serialize_doc, serialize_list, slugify
 from app.schemas.common import (
     BlogPayload,
+    CatalogReorderPayload,
     PackagePayload,
     PortfolioPayload,
     ServicePayload,
@@ -75,6 +76,67 @@ def _bundle_headers(etag: str, cache_status: str, ttl_seconds: int) -> dict[str,
     }
 
 
+def _sort_blogs_preserving_legacy(docs: list[dict[str, object]]) -> list[dict[str, object]]:
+    # Keep published_at descending until explicit ordering has been applied.
+    has_explicit_order = any(isinstance(d.get("order"), int) for d in docs)
+    if not has_explicit_order:
+        return docs
+    return sorted(
+        docs,
+        key=lambda d: (int(d["order"]) if isinstance(d.get("order"), int) else 10**9),
+    )
+
+
+async def _reorder_catalog_collection(
+    collection_name: str,
+    resource_type: str,
+    ordered_ids: list[str],
+    actor: AuthenticatedUser,
+    request: Request,
+) -> dict[str, object]:
+    db = get_db()
+    col = db[collection_name]
+    seen: set[str] = set()
+    unique_ids: list[str] = []
+    for raw_id in ordered_ids:
+        cid = str(raw_id or "").strip()
+        if cid and cid not in seen:
+            seen.add(cid)
+            unique_ids.append(cid)
+    if not unique_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Provide at least one item ID.")
+
+    all_docs = await col.find({}, {"_id": 1}).sort([("order", 1), ("created_at", -1)]).to_list(length=500)
+    existing_map = {str(d["_id"]): d["_id"] for d in all_docs}
+    final_ids: list[str] = [cid for cid in unique_ids if cid in existing_map]
+    # Append any items not included in payload so every document gets a contiguous order value.
+    for d in all_docs:
+        did = str(d["_id"])
+        if did not in seen:
+            final_ids.append(did)
+
+    if not final_ids:
+        return {"ok": True, "updated_count": 0, "ordered_ids": []}
+
+    now = utc_now()
+    for idx, cid in enumerate(final_ids):
+        await col.update_one({"_id": existing_map[cid]}, {"$set": {"order": idx, "updated_at": now}})
+
+    invalidate_public_site_bundle_cache()
+    await write_audit_log(
+        db,
+        action=f"{resource_type}.reorder",
+        resource_type=resource_type,
+        actor_id=actor.id,
+        actor_email=actor.email,
+        actor_role=actor.role,
+        summary=f"Reordered {len(final_ids)} {resource_type} item(s)",
+        metadata={"ordered_ids": final_ids[:50]},
+        **get_request_meta(request),
+    )
+    return {"ok": True, "updated_count": len(final_ids), "ordered_ids": final_ids}
+
+
 async def _fetch_public_site_bundle_bytes() -> tuple[bytes, str]:
     db = get_db()
     site_docs, services, packages, portfolio, testimonials, blogs = await asyncio.gather(
@@ -83,8 +145,9 @@ async def _fetch_public_site_bundle_bytes() -> tuple[bytes, str]:
         db.packages.find({"is_active": True}).sort([("order", 1), ("price", 1)]).to_list(length=50),
         db.portfolio.find({"is_published": True}).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=24),
         db.testimonials.find({"is_published": True}).sort([("order", 1), ("created_at", -1)]).to_list(length=24),
-        db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=6),
+        db.blogs.find({"status": "published"}).sort([("published_at", -1), ("created_at", -1)]).to_list(length=50),
     )
+    blogs = _sort_blogs_preserving_legacy(blogs)[:6]
     content = {d["key"]: d.get("data", {}) for d in site_docs}
     payload = {
         "site_content": content,
@@ -270,6 +333,15 @@ async def list_services(
     return {"items": serialize_list(docs)}
 
 
+@router.post("/services/reorder")
+async def reorder_services(
+    payload: CatalogReorderPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("services:write")),
+) -> dict[str, object]:
+    return await _reorder_catalog_collection("services", "service", payload.ordered_ids, actor, request)
+
+
 @router.get("/services/{slug_or_id}")
 async def get_service(
     slug_or_id: str,
@@ -390,6 +462,15 @@ async def list_packages(include_inactive: bool = Query(default=False)) -> dict[s
     return {"items": serialize_list(docs)}
 
 
+@router.post("/packages/reorder")
+async def reorder_packages(
+    payload: CatalogReorderPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("packages:write")),
+) -> dict[str, object]:
+    return await _reorder_catalog_collection("packages", "package", payload.ordered_ids, actor, request)
+
+
 @router.post("/packages", status_code=status.HTTP_201_CREATED)
 async def create_package(
     payload: PackagePayload,
@@ -490,6 +571,15 @@ async def list_portfolio(
         query["category"] = category
     docs = await db.portfolio.find(query).sort([("featured", -1), ("order", 1), ("created_at", -1)]).to_list(length=100)
     return {"items": serialize_list(docs)}
+
+
+@router.post("/portfolio/reorder")
+async def reorder_portfolio(
+    payload: CatalogReorderPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("portfolio:write")),
+) -> dict[str, object]:
+    return await _reorder_catalog_collection("portfolio", "portfolio", payload.ordered_ids, actor, request)
 
 
 @router.get("/portfolio/{slug_or_id}")
@@ -613,7 +703,16 @@ async def list_blogs(
         rx = safe_regex(q)
         query["$or"] = [{"title": rx}, {"excerpt": rx}, {"tags": rx}]
     docs = await db.blogs.find(query).sort([("published_at", -1), ("created_at", -1)]).to_list(length=100)
-    return {"items": serialize_list(docs)}
+    return {"items": serialize_list(_sort_blogs_preserving_legacy(docs))}
+
+
+@router.post("/blogs/reorder")
+async def reorder_blogs(
+    payload: CatalogReorderPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("blogs:write")),
+) -> dict[str, object]:
+    return await _reorder_catalog_collection("blogs", "blog", payload.ordered_ids, actor, request)
 
 
 @router.get("/blogs/{slug_or_id}")
@@ -738,6 +837,15 @@ async def list_testimonials(include_unpublished: bool = Query(default=False)) ->
     query = {} if include_unpublished else {"is_published": True}
     docs = await db.testimonials.find(query).sort([("order", 1), ("created_at", -1)]).to_list(length=100)
     return {"items": serialize_list(docs)}
+
+
+@router.post("/testimonials/reorder")
+async def reorder_testimonials(
+    payload: CatalogReorderPayload,
+    request: Request,
+    actor: AuthenticatedUser = Depends(require_permission("testimonials:write")),
+) -> dict[str, object]:
+    return await _reorder_catalog_collection("testimonials", "testimonial", payload.ordered_ids, actor, request)
 
 
 @router.post("/testimonials", status_code=status.HTTP_201_CREATED)
