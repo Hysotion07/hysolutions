@@ -12,11 +12,12 @@ import { apiRequest, getRefreshToken, setTokens } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import type { AvatarConfig, NotificationPreferences, User, UserSession } from '../../types';
 
-export function PortalAvatarPage() {
+export function PortalAvatarPage({ basePath = '/portal' }: { basePath?: '/portal' | '/admin' } = {}) {
   const { user, updateLocalUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
+  const profilePath = `${basePath}/profile`;
 
   const handleSave = async (avatar_config: AvatarConfig) => {
     setSaving(true);
@@ -44,7 +45,7 @@ export function PortalAvatarPage() {
             Design your illustrated 2D or 3D avatar with curated styles — no photo upload required.
           </p>
         </div>
-        <Link to="/portal/profile" className="btn btn-outlined btn-sm">
+        <Link to={profilePath} className="btn btn-outlined btn-sm">
           <Icon name="arrow_back" size={16} />
           Back to Profile
         </Link>
@@ -53,7 +54,7 @@ export function PortalAvatarPage() {
         initialConfig={user?.avatar_config}
         saving={saving}
         onSave={handleSave}
-        onCancel={() => navigate('/portal/profile')}
+        onCancel={() => navigate(profilePath)}
       />
     </div>
   );
@@ -69,12 +70,13 @@ const SETTINGS_TABS: Array<{ key: SettingsTab; label: string; icon: string }> = 
   { key: 'privacy', label: 'Privacy', icon: 'privacy_tip' },
 ];
 
-export function PortalSettingsPage() {
+export function PortalSettingsPage({ basePath = '/portal' }: { basePath?: '/portal' | '/admin' } = {}) {
   const { user, updateLocalUser, logout } = useAuth();
   const { themeMode, setThemeMode } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const avatarPath = `${basePath}/avatar`;
   const requestedTab = params.get('tab') as SettingsTab | null;
   const activeTab: SettingsTab = SETTINGS_TABS.some((t) => t.key === requestedTab) ? requestedTab! : 'personal';
 
@@ -374,8 +376,8 @@ export function PortalSettingsPage() {
               <UserAvatar config={user?.avatar_config} size={84} name={user?.full_name} />
               <div>
                 <div className="font-semibold">{user?.display_name || user?.full_name}</div>
-                <div className="text-xs text-muted mb-3">Your illustrated avatar appears in your header menu and portal.</div>
-                <Link to="/portal/avatar" className="btn btn-tonal btn-sm">
+                <div className="text-xs text-muted mb-3">Your illustrated avatar appears in your header menu and workspace.</div>
+                <Link to={avatarPath} className="btn btn-tonal btn-sm">
                   <Icon name="palette" size={16} />
                   Open Avatar Creator
                 </Link>

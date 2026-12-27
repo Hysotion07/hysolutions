@@ -82,7 +82,7 @@ function FooterSmartLink({ href, label, className }: { href: string; label: stri
 
 export function PublicLayout() {
   const { theme, toggleTheme } = useTheme();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { bundle, stale } = useSite();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -98,6 +98,9 @@ export function PublicLayout() {
       ? footer.quick_links
       : DEFAULT_QUICK_LINKS;
   const portalPath = user?.is_staff ? '/admin' : '/portal';
+  const profilePath = user?.is_staff ? '/admin/profile' : '/portal/profile';
+  const avatarPath = user?.is_staff ? '/admin/avatar' : '/portal/avatar';
+  const settingsPath = user?.is_staff ? '/admin/account-settings' : '/portal/settings';
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -209,15 +212,15 @@ export function PublicLayout() {
               {user ? (
                 <>
                   <Link to={portalPath} className="btn btn-filled w-full" onClick={() => setDrawerOpen(false)}>
-                    Go to {user.is_staff ? 'Admin Dashboard' : 'My Dashboard'}
+                    Go to {user.is_staff ? 'Admin Console' : 'My Dashboard'}
                   </Link>
-                  <Link to="/portal/profile" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                  <Link to={profilePath} className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
                     My Profile
                   </Link>
-                  <Link to="/portal/avatar" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                  <Link to={avatarPath} className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
                     Create Avatar
                   </Link>
-                  <Link to="/portal/settings" className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
+                  <Link to={settingsPath} className="btn btn-outlined w-full" onClick={() => setDrawerOpen(false)}>
                     Account Settings
                   </Link>
                 </>
@@ -277,10 +280,14 @@ export function PublicLayout() {
               <ul className="footer-links">
                 {user ? (
                   <>
-                    <li><Link to={portalPath}>{user.is_staff ? 'Admin Dashboard' : 'My Dashboard'}</Link></li>
-                    <li><Link to="/portal/profile">My Profile</Link></li>
-                    <li><Link to="/portal/settings">Account Settings</Link></li>
-                    <li><Link to="/portal/support">Support Desk</Link></li>
+                    <li><Link to={portalPath}>{user.is_staff ? 'Admin Console' : 'My Dashboard'}</Link></li>
+                    <li><Link to={profilePath}>My Profile</Link></li>
+                    <li><Link to={settingsPath}>Account Settings</Link></li>
+                    {user.is_staff ? (
+                      can('tickets:read') && <li><Link to="/admin/tickets">Support Tickets</Link></li>
+                    ) : (
+                      <li><Link to="/portal/support">Support Desk</Link></li>
+                    )}
                   </>
                 ) : (
                   <>

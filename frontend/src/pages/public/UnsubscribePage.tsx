@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
 import { SeoHead } from '../../components/ui/SeoHead';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 
 export function UnsubscribePage() {
+  const { user } = useAuth();
+  const notifPrefsPath = user?.is_staff ? '/admin/account-settings?tab=notifications' : '/portal/settings?tab=notifications';
   const [params] = useSearchParams();
   const token = params.get('token') || '';
 
@@ -87,8 +90,8 @@ export function UnsubscribePage() {
               Essential security and billing emails (such as password changes and invoices) will continue to be sent for account protection.
             </p>
             <div className="flex gap-3 justify-center wrap mt-4">
-              <Link to="/portal/settings?tab=notifications" className="btn btn-tonal btn-sm">
-                Manage Preferences in Portal
+              <Link to={notifPrefsPath} className="btn btn-tonal btn-sm">
+                {user?.is_staff ? 'Manage Preferences in Admin Console' : 'Manage Preferences in Portal'}
               </Link>
               <Link to="/" className="btn btn-outlined btn-sm">
                 Return to HY Solutions
@@ -124,7 +127,7 @@ export function UnsubscribePage() {
             </button>
             <p className="text-xs text-muted mt-4 mb-0">
               Changed your mind? You can update your preferences anytime inside{' '}
-              <Link to="/portal/settings?tab=notifications">Account Settings</Link>.
+              <Link to={notifPrefsPath}>Account Settings</Link>.
             </p>
           </div>
         )}

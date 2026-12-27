@@ -42,12 +42,18 @@ export function LoginPage() {
       }
       showToast(`Welcome back, ${user.first_name || user.full_name}!`, 'success');
       if (from && typeof from === 'string' && from.startsWith('/') && !from.startsWith('//')) {
-        const target =
-          user.is_staff && (from === '/portal' || from === '/portal/')
-            ? '/admin'
-            : !user.is_staff && from.startsWith('/admin')
-              ? '/portal'
-              : from;
+        let target = from;
+        if (user.is_staff && from.startsWith('/portal')) {
+          const sub = from.replace(/^\/portal\/?/, '');
+          if (sub.startsWith('profile')) target = '/admin/profile';
+          else if (sub.startsWith('avatar')) target = '/admin/avatar';
+          else if (sub.startsWith('settings')) target = `/admin/account-settings${sub.slice('settings'.length)}`;
+          else if (sub.startsWith('notifications')) target = '/admin/notifications';
+          else if (sub.startsWith('support')) target = '/admin/tickets';
+          else target = '/admin';
+        } else if (!user.is_staff && from.startsWith('/admin')) {
+          target = '/portal';
+        }
         navigate(target, { replace: true });
       } else {
         navigate(user.is_staff ? '/admin' : '/portal', { replace: true });
@@ -398,8 +404,8 @@ export function VerifyEmailPage() {
               <Icon name="verified" />
               <span>{message}</span>
             </div>
-            <Link to={user ? '/portal' : '/login'} className="btn btn-filled w-full btn-lg">
-              {user ? 'Go to Dashboard' : 'Return to Login'}
+            <Link to={user ? (user.is_staff ? '/admin' : '/portal') : '/login'} className="btn btn-filled w-full btn-lg">
+              {user ? (user.is_staff ? 'Go to Admin Console' : 'Go to Dashboard') : 'Return to Login'}
             </Link>
           </>
         )}
@@ -409,7 +415,7 @@ export function VerifyEmailPage() {
               <Icon name="error" />
               <span>{message}</span>
             </div>
-            <Link to={user ? '/portal/settings?tab=security' : '/login'} className="btn btn-filled w-full btn-lg">
+            <Link to={user ? (user.is_staff ? '/admin/account-settings?tab=security' : '/portal/settings?tab=security') : '/login'} className="btn btn-filled w-full btn-lg">
               {user ? 'Request New Verification Link' : 'Sign In to Request Link'}
             </Link>
           </>

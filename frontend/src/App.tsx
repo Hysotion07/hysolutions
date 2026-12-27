@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { PublicLayout } from './components/layout/PublicLayout';
-import { LoadingState, ProtectedRoute } from './components/ui/States';
+import { LoadingState } from './components/ui/States';
 import { NotFoundPage } from './components/ui/NotFoundPage';
 import { useAuth } from './context/AuthContext';
 import { HomePage } from './pages/public/HomePage';
@@ -37,6 +37,24 @@ function AdminGate() {
   if (loading) return <RouteLoading />;
   if (!user?.is_staff) return <NotFoundPage />;
   return <Suspense fallback={<RouteLoading />}><AdminRoutes /></Suspense>;
+}
+
+// Staff/admin accounts use only the Admin Console; map any /portal path to its /admin equivalent.
+function CustomerPortalGate() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <RouteLoading />;
+  if (!user) return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+  if (user.is_staff) {
+    const sub = location.pathname.replace(/^\/portal\/?/, '');
+    if (sub.startsWith('profile')) return <Navigate to="/admin/profile" replace />;
+    if (sub.startsWith('avatar')) return <Navigate to="/admin/avatar" replace />;
+    if (sub.startsWith('settings')) return <Navigate to={`/admin/account-settings${location.search}`} replace />;
+    if (sub.startsWith('notifications')) return <Navigate to="/admin/notifications" replace />;
+    if (sub.startsWith('support')) return <Navigate to="/admin/tickets" replace />;
+    return <Navigate to="/admin" replace />;
+  }
+  return <Suspense fallback={<RouteLoading />}><PortalRoutes /></Suspense>;
 }
 
 export function App() {
@@ -81,7 +99,7 @@ export function App() {
       </Route>
 
       <Route path="/admin/*" element={<AdminGate />} />
-      <Route path="/portal/*" element={<ProtectedRoute><Suspense fallback={<RouteLoading />}><PortalRoutes /></Suspense></ProtectedRoute>} />
+      <Route path="/portal/*" element={<CustomerPortalGate />} />
       <Route element={<PublicLayout />}>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

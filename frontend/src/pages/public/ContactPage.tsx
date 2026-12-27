@@ -146,7 +146,9 @@ export function ContactPage() {
                 </p>
                 <div className="flex gap-3 justify-center wrap mt-6">
                   {user ? (
-                    <Link to="/portal" className="btn btn-gradient">Go to Customer Portal</Link>
+                    <Link to={user.is_staff ? '/admin' : '/portal'} className="btn btn-gradient">
+                      {user.is_staff ? 'Go to Admin Console' : 'Go to Customer Portal'}
+                    </Link>
                   ) : (
                     <Link to="/register" className="btn btn-gradient">Create Portal Account</Link>
                   )}

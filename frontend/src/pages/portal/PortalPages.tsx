@@ -543,9 +543,11 @@ export function PortalDocumentsPage() {
   );
 }
 
-export function PortalProfilePage() {
+export function PortalProfilePage({ basePath = '/portal' }: { basePath?: '/portal' | '/admin' } = {}) {
   const { user, updateLocalUser } = useAuth();
   const { showToast } = useToast();
+  const avatarPath = `${basePath}/avatar`;
+  const settingsPath = basePath === '/admin' ? '/admin/account-settings' : '/portal/settings';
   const [form, setForm] = useState({
     first_name: user?.first_name || '',
     last_name: user?.last_name || '',
@@ -605,11 +607,11 @@ export function PortalProfilePage() {
           <p className="text-muted mb-0">Keep your personal details, avatar, billing address, and password up to date.</p>
         </div>
         <div className="flex gap-2 wrap">
-          <Link to="/portal/avatar" className="btn btn-tonal btn-sm">
+          <Link to={avatarPath} className="btn btn-tonal btn-sm">
             <Icon name="palette" size={16} />
             Create Avatar
           </Link>
-          <Link to="/portal/settings" className="btn btn-outlined btn-sm">
+          <Link to={settingsPath} className="btn btn-outlined btn-sm">
             <Icon name="settings" size={16} />
             Account Settings
           </Link>
@@ -631,7 +633,7 @@ export function PortalProfilePage() {
             </div>
           </div>
         </div>
-        <Link to="/portal/avatar" className="btn btn-outlined btn-sm">Customize Avatar</Link>
+        <Link to={avatarPath} className="btn btn-outlined btn-sm">Customize Avatar</Link>
       </div>
 
       <div className="grid grid-2" style={{ alignItems: 'start' }}>
@@ -658,7 +660,7 @@ export function PortalProfilePage() {
           <div className="field"><label htmlFor="p-npw">New Password</label><PasswordInput id="p-npw" minLength={8} required showStrength value={pwForm.new_password} onChange={(v) => setPwForm({ ...pwForm, new_password: v })} /></div>
           <div className="flex gap-3 wrap items-center">
             <button type="submit" className="btn btn-tonal">Update Password</button>
-            <Link to="/portal/settings?tab=security" className="text-sm">Manage sessions &amp; security →</Link>
+            <Link to={`${settingsPath}?tab=security`} className="text-sm">Manage sessions &amp; security →</Link>
           </div>
         </form>
       </div>

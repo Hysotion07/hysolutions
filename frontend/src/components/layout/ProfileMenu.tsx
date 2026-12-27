@@ -9,7 +9,7 @@ interface ProfileMenuProps {
 }
 
 export function ProfileMenu({ compact = false }: ProfileMenuProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, can } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
@@ -91,36 +91,63 @@ export function ProfileMenu({ compact = false }: ProfileMenuProps) {
           </div>
 
           <div className="profile-dropdown-list">
-            {user.is_staff && (
-              <Link to="/admin" role="menuitem" className="profile-dropdown-item">
-                <Icon name="admin_panel_settings" size={18} />
-                <span>Admin Console</span>
-              </Link>
+            {user.is_staff ? (
+              <>
+                <Link to="/admin" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="admin_panel_settings" size={18} />
+                  <span>Admin Console</span>
+                </Link>
+                <Link to="/admin/profile" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="person" size={18} />
+                  <span>My Profile</span>
+                </Link>
+                <Link to="/admin/avatar" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="face" size={18} />
+                  <span>Create Avatar</span>
+                </Link>
+                <Link to="/admin/account-settings" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="settings" size={18} />
+                  <span>Account Settings</span>
+                </Link>
+                <Link to="/admin/account-settings?tab=security" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="lock" size={18} />
+                  <span>Security &amp; Password</span>
+                </Link>
+                {can('tickets:read') && (
+                  <Link to="/admin/tickets" role="menuitem" className="profile-dropdown-item">
+                    <Icon name="support_agent" size={18} />
+                    <span>Support Tickets</span>
+                  </Link>
+                )}
+              </>
+            ) : (
+              <>
+                <Link to="/portal" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="dashboard" size={18} />
+                  <span>My Dashboard</span>
+                </Link>
+                <Link to="/portal/profile" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="person" size={18} />
+                  <span>My Profile</span>
+                </Link>
+                <Link to="/portal/avatar" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="face" size={18} />
+                  <span>Create Avatar</span>
+                </Link>
+                <Link to="/portal/settings" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="settings" size={18} />
+                  <span>Account Settings</span>
+                </Link>
+                <Link to="/portal/settings?tab=security" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="lock" size={18} />
+                  <span>Security &amp; Password</span>
+                </Link>
+                <Link to="/portal/support" role="menuitem" className="profile-dropdown-item">
+                  <Icon name="help" size={18} />
+                  <span>Help &amp; Support</span>
+                </Link>
+              </>
             )}
-            <Link to="/portal" role="menuitem" className="profile-dropdown-item">
-              <Icon name="dashboard" size={18} />
-              <span>My Dashboard</span>
-            </Link>
-            <Link to="/portal/profile" role="menuitem" className="profile-dropdown-item">
-              <Icon name="person" size={18} />
-              <span>My Profile</span>
-            </Link>
-            <Link to="/portal/avatar" role="menuitem" className="profile-dropdown-item">
-              <Icon name="face" size={18} />
-              <span>Create Avatar</span>
-            </Link>
-            <Link to="/portal/settings" role="menuitem" className="profile-dropdown-item">
-              <Icon name="settings" size={18} />
-              <span>Account Settings</span>
-            </Link>
-            <Link to="/portal/settings?tab=security" role="menuitem" className="profile-dropdown-item">
-              <Icon name="lock" size={18} />
-              <span>Security &amp; Password</span>
-            </Link>
-            <Link to="/portal/support" role="menuitem" className="profile-dropdown-item">
-              <Icon name="help" size={18} />
-              <span>Help &amp; Support</span>
-            </Link>
           </div>
 
           <div className="profile-dropdown-footer">

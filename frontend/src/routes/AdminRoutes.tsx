@@ -31,6 +31,8 @@ import {
 import { AdminSupportPage } from '../pages/admin/AdminSupportPage';
 import { AdminHistoryPage } from '../pages/admin/AdminHistoryPage';
 import { AdminRolesPage, AdminUsersPage } from '../pages/admin/AdminUsersRolesPage';
+import { PortalAvatarPage, PortalSettingsPage } from '../pages/portal/AccountPages';
+import { PortalProfilePage } from '../pages/portal/PortalPages';
 
 const HISTORY_READ_PERMS = [
   'users:read',
@@ -99,6 +101,14 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
       { to: '/admin/email-campaigns', label: 'Email Campaigns', icon: 'mail', permission: 'emails:read' },
     ],
   },
+  {
+    label: 'My Account',
+    items: [
+      { to: '/admin/profile', label: 'My Profile', icon: 'person' },
+      { to: '/admin/avatar', label: 'Create Avatar', icon: 'face' },
+      { to: '/admin/account-settings', label: 'Account Settings', icon: 'settings' },
+    ],
+  },
 ];
 
 export default function AdminRoutes() {
@@ -131,6 +141,9 @@ export default function AdminRoutes() {
         <Route path="seo" element={<ProtectedRoute requireStaff permission="seo:write"><AdminSeoPage /></ProtectedRoute>} />
         <Route path="settings" element={<ProtectedRoute requireStaff permission="settings:write"><AdminBusinessSettingsPage /></ProtectedRoute>} />
         <Route path="audit-logs" element={<ProtectedRoute requireStaff permission="audit:read"><AdminAuditLogsPage /></ProtectedRoute>} />
+        <Route path="profile" element={<PortalProfilePage basePath="/admin" />} />
+        <Route path="avatar" element={<PortalAvatarPage basePath="/admin" />} />
+        <Route path="account-settings" element={<PortalSettingsPage basePath="/admin" />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
